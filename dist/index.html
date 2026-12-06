@@ -10,8 +10,8 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="apple-touch-icon" href="./icon-180.png">
   <link rel="icon" href="./icon-192.png">
-  <link rel="stylesheet" href="./style.css?v=8">
-  <script type="module" src="./app.js?v=8"></script>
+  <link rel="stylesheet" href="./style.css?v=9">
+  <script type="module" src="./app.js?v=9"></script>
   <title>IronLog | יומן אימונים</title>
 </head>
 <body>
@@ -35,6 +35,11 @@
         <h1>אימון</h1>
         <p id="rest-timer" hidden></p>
         <button id="sync" type="button" class="subtle">סנכרון אימונים</button>
+        <details id="program-editor" class="card">
+          <summary>אימונים מתוכננים</summary>
+          <div id="program-list"></div>
+          <button id="save-program" type="button" class="subtle">שמירת האימון הפעיל כתוכנית</button>
+        </details>
         <form id="workout">
           <div class="panel"><label>שם האימון<input name="workoutName" maxlength="100" value="אימון כוח" required></label>
           <label>הערות<textarea name="notes" rows="2" maxlength="2000"></textarea></label></div>
@@ -45,7 +50,7 @@
       </section>
       <section id="history" hidden>
         <div class="row spread"><h1>היסטוריית אימונים</h1><button id="export" class="subtle">ייצוא נתונים</button></div>
-        <div id="history-list"></div><button id="history-more" hidden>אימונים קודמים</button>
+        <div id="history-summary"></div><div id="history-list"></div><button id="history-more" hidden>אימונים קודמים</button>
       </section>
       <section id="muscles" hidden>
         <h1>השרירים שלי</h1>

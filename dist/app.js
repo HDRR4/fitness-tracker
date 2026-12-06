@@ -108,6 +108,9 @@ function signOut() {
   catalog = [];
   newDraft();
   $('#history-list').replaceChildren();
+  $('#history-summary').replaceChildren();
+  $('#program-list').replaceChildren();
+  $('#program-editor').open = false;
   $('#catalog-list').replaceChildren();
   $('#muscle-list').replaceChildren();
   $('#phase-editor').open = false;
@@ -389,17 +392,96 @@ $('#workout').addEventListener('submit', task(async event => {
   await syncPending();
 }));
 
+async function showPrograms() {
+  const owner = session.user.id;
+  const programs = await rest('workout_programs?select=id,name,plan&order=created_at.desc&limit=100');
+  if (session?.user?.id !== owner) return;
+  const list = $('#program-list');
+  list.replaceChildren();
+  if (!programs.length) list.append(node('p', 'אין תוכניות שמורות.'));
+  for (const program of programs) {
+    const card = node('div', undefined, 'panel');
+    card.append(node('h3', program.name));
+    const run = action('התחלת אימון', () => {
+      if (items.length) { message('יש לסיים את האימון הפעיל תחילה.'); return; }
+      if (!Array.isArray(program.plan)) return;
+      const planned = program.plan.flatMap(item => {
+        const exercise = catalog.find(entry => entry.id === item.exercise_id);
+        return exercise && Array.isArray(item.sets) && item.sets.length
+          ? [{ exercise, sets: item.sets.map(copiedSet) }] : [];
+      });
+      if (!planned.length) { message('אין תרגילים זמינים בתוכנית.', true); return; }
+      items = planned;
+      startedAt = new Date().toISOString();
+      $('#workout [name=workoutName]').value = program.name;
+      saveDraft();
+      renderItems();
+      $('#program-editor').open = false;
+      message();
+    }, 'primary');
+    const duplicate = action('שכפול תוכנית', task(async () => {
+      duplicate.disabled = true;
+      try {
+        await rest('workout_programs', { method:'POST', data:{
+          user_id:owner, name:program.name + ' (עותק)', plan:program.plan
+        } });
+        await showPrograms();
+      } finally { duplicate.disabled = false; }
+    }), 'subtle');
+    card.append(run, duplicate);
+    list.append(card);
+  }
+}
+$('#program-editor').addEventListener('toggle', task(async () => {
+  if ($('#program-editor').open && session) await showPrograms();
+}));
+$('#save-program').addEventListener('click', task(async event => {
+  if (!items.length) { message('הוסיפו תרגילים לפני שמירת תוכנית.', true); return; }
+  const button = event.currentTarget;
+  const name = $('#workout [name=workoutName]').value.trim();
+  if (!name) { message('יש להזין שם לאימון.', true); return; }
+  button.disabled = true;
+  try {
+    await rest('workout_programs', { method:'POST', data:{
+      user_id:session.user.id, name, plan:items.map(item => ({
+        exercise_id:item.exercise.id, sets:item.sets.map(({weight,reps}) => ({weight,reps}))
+      }))
+    } });
+    await showPrograms();
+    message('התוכנית נשמרה.');
+  } finally { button.disabled = false; }
+}));
+
+function workoutVolume(workout) {
+  return workout.workout_exercises.reduce((total, item) => {
+    if (item.exercises?.metric === 'seconds') return total;
+    return total + item.workout_sets.reduce((sum, set) =>
+      set.completed ? sum + Number(set.weight) * Number(set.reps) : sum, 0);
+  }, 0);
+}
+
 const projection = 'id,name,started_at,completed_at,notes,workout_exercises(position,exercise_id,exercises(name_he,metric),workout_sets(position,weight,reps,side,completed))';
 async function history(more = false) {
   const start = more ? offset : 0;
   const rows = await rest('workouts?select=' + projection + '&order=started_at.desc,id.desc&limit=' + pageSize + '&offset=' + start);
   const list = $('#history-list');
-  if (!more) list.replaceChildren();
+  if (!more) {
+    list.replaceChildren();
+    const summary = $('#history-summary');
+    summary.replaceChildren();
+    if (rows.length) {
+      const recent = rows.filter(workout => workout.completed_at);
+      const volume = recent.reduce((total, workout) => total + workoutVolume(workout), 0);
+      if (recent.length) summary.append(node('p',
+        recent.length + ' אימונים אחרונים · נפח מצטבר ' + new Intl.NumberFormat('he-IL').format(volume) + ' ק״ג', 'muted'));
+    }
+  }
   if (!rows.length && !more) list.append(node('p', 'עדיין אין אימונים שמורים.', 'muted'));
   for (const workout of rows) {
     const card = node('details', undefined, 'card');
     const date = new Intl.DateTimeFormat('he-IL', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(workout.started_at));
     card.append(node('summary', workout.name + ' · ' + date));
+    card.append(node('p', 'נפח עבודה ' + new Intl.NumberFormat('he-IL').format(workoutVolume(workout)) + ' ק״ג', 'muted'));
     if (workout.notes) card.append(node('p', workout.notes));
     const exercises = node('ul');
     for (const item of workout.workout_exercises.sort((a,b) => a.position-b.position)) {
