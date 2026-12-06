@@ -10,8 +10,8 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="apple-touch-icon" href="./icon-180.png">
   <link rel="icon" href="./icon-192.png">
-  <link rel="stylesheet" href="./style.css?v=12">
-  <script type="module" src="./app.js?v=12"></script>
+  <link rel="stylesheet" href="./style.css?v=13">
+  <script type="module" src="./app.js?v=13"></script>
   <title>IronLog | יומן אימונים</title>
 </head>
 <body>
@@ -50,6 +50,13 @@
       </section>
       <section id="history" hidden>
         <div class="row spread"><h1>היסטוריית אימונים</h1><button id="export" class="subtle">ייצוא נתונים</button></div>
+        <details class="card"><summary>שחזור מגיבוי</summary>
+          <form id="restore-form">
+            <p>אפשר לטעון קובץ גיבוי של החשבון המחובר. רשומות שכבר קיימות יישארו במערכת.</p>
+            <label>קובץ גיבוי<input type="file" accept="application/json,.json" required></label>
+            <button type="submit">שחזור נתונים</button>
+          </form>
+        </details>
         <div id="history-summary"></div><div id="history-list"></div><button id="history-more" hidden>אימונים קודמים</button>
       </section>
       <section id="muscles" hidden>

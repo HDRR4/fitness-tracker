@@ -117,6 +117,7 @@ function signOut() {
   $('#body-records').open = false;
   $('#measurement-form').reset();
   $('#photo-form').reset();
+  $('#restore-form').reset();
   $('#body-measures').replaceChildren();
   $('#progress-photos').replaceChildren();
   $('#program-editor').open = false;
@@ -1090,11 +1091,16 @@ function clearPhotoPreviews() {
   photoUrls.clear();
 }
 
-async function photoRequest(path, method = 'GET', file) {
+async function photoRequest(path, method = 'GET', file, allowExisting = false) {
   const response = await fetch(api + photoBucket + path, { method, cache:'no-store', headers:{
     apikey:publishableKey, Authorization:'Bearer ' + await token(), ...(file && {'Content-Type':file.type})
   }, body:file });
-  if (!response.ok) throw new Error('הפעולה בתמונה נכשלה (' + response.status + ').');
+  if (!response.ok) {
+    const result = allowExisting && await response.json().catch(() => null);
+    if (!(allowExisting && (response.status === 409 || result?.statusCode === '409'))) {
+      throw new Error('הפעולה בתמונה נכשלה (' + response.status + ').');
+    }
+  }
   return response;
 }
 
@@ -1249,18 +1255,33 @@ $('#export').addEventListener('click', task(async event => {
       workout_sets: 'id', exercise_notes: 'id', training_restrictions: 'id',
       body_measurements: 'id', progress_photos: 'id'
     };
-    const payload = { format: 1, exported_at: new Date().toISOString(), tables: {} };
+    const payload = { format: 2, exported_at: new Date().toISOString(), user_id:userId, tables:{}, photos:[] };
     for (const [table, order] of Object.entries(tables)) {
       const all = [];
       for (let start = 0; ; start += 100) {
         const page = await rest(table + '?user_id=eq.' + encodeURIComponent(userId) +
           '&order=' + order + '&limit=100&offset=' + start);
+        if (session?.user?.id !== userId) throw new Error('החשבון הוחלף.');
         all.push(...page);
         if (page.length < 100) break;
       }
       payload.tables[table] = all;
     }
-    const url = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }));
+    const paths = new Set([...payload.tables.progress_photos.map(row => row.object_path),
+      ...payload.tables.user_equipment.map(row => row.settings?.photo).filter(Boolean)]);
+    let bytes = 0;
+    for (const path of paths) {
+      if (session?.user?.id !== userId) throw new Error('החשבון הוחלף.');
+      if (!validBackupPath(path, userId)) throw new Error('נתיב תמונה אינו תקין.');
+      const photo = await (await photoRequest('authenticated/fitness-private/' + path)).blob();
+      bytes += photo.size;
+      if (bytes > 18 * 1024 * 1024) throw new Error('התמונות חורגות מנפח הגיבוי הנתמך.');
+      payload.photos.push({ path, type:photo.type, data:await encodeBackupPhoto(photo) });
+    }
+    if (session?.user?.id !== userId) throw new Error('החשבון הוחלף.');
+    const blob = new Blob([JSON.stringify(payload)], {type:'application/json'});
+    if (blob.size > 25 * 1024 * 1024) throw new Error('קובץ הגיבוי גדול מ־25 מגה־בייט.');
+    const url = URL.createObjectURL(blob);
     const link = node('a');
     link.href = url;
     link.download = 'ironlog-export-' + payload.exported_at.slice(0,10) + '.json';
@@ -1269,6 +1290,58 @@ $('#export').addEventListener('click', task(async event => {
     link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 30000);
     message('קובץ הנתונים נוצר.');
+  } finally { button.disabled = false; }
+}));
+
+function validBackupPath(path, owner) {
+  if (typeof path !== 'string' || !path.startsWith(owner + '/')) return false;
+  return path.split('/').every(segment => /^[A-Za-z0-9._-]+$/.test(segment) && segment !== '.' && segment !== '..');
+}
+
+function encodeBackupPhoto(blob) {
+  return new Promise((resolve,reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result.split(',')[1]);
+    reader.onerror = reject;
+    reader.readAsDataURL(blob);
+  });
+}
+
+$('#restore-form').addEventListener('submit', task(async event => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const file = form.querySelector('input').files[0];
+  if (!file || file.size > 25 * 1024 * 1024) throw new Error('בחרו קובץ גיבוי בנפח עד 25 מגה־בייט.');
+  const owner = session.user.id;
+  const data = JSON.parse(await file.text());
+  if (![1,2].includes(data?.format) || (data.format === 2 && data.user_id !== owner) ||
+      !data.tables || Array.isArray(data.tables) || typeof data.tables !== 'object' ||
+      Object.values(data.tables).some(rows => !Array.isArray(rows) || rows.some(row => row?.user_id !== owner))) {
+    throw new Error('קובץ הגיבוי אינו תקין או שייך לחשבון אחר.');
+  }
+  const permitted = new Set([...(data.tables.progress_photos ?? []).map(row => row.object_path),
+    ...(data.tables.user_equipment ?? []).map(row => row.settings?.photo).filter(Boolean)]);
+  const photos = data.photos ?? [];
+  const allowedTypes = ['image/jpeg','image/png','image/webp','image/heic','image/heif'];
+  if (!Array.isArray(photos) || photos.some(photo => !validBackupPath(photo?.path,owner) ||
+      !permitted.has(photo.path) || !allowedTypes.includes(photo.type) || typeof photo.data !== 'string')) {
+    throw new Error('קובץ הגיבוי כולל תמונות לא תקינות.');
+  }
+  const button = form.querySelector('button');
+  button.disabled = true;
+  try {
+    for (const photo of photos) {
+      if (session?.user?.id !== owner) return;
+      const bytes = Uint8Array.from(atob(photo.data), character => character.charCodeAt(0));
+      await photoRequest('fitness-private/' + photo.path, 'POST', new Blob([bytes], {type:photo.type}), true);
+    }
+    if (session?.user?.id !== owner) return;
+    const result = await rest('rpc/ironlog_restore_backup', {method:'POST',data:{backup_tables:data.tables}});
+    if (session?.user?.id !== owner) return;
+    form.reset();
+    await history();
+    const count = Object.values(result).reduce((sum,value) => sum + Number(value), 0);
+    message('השחזור הסתיים. נוספו ' + count + ' רשומות.');
   } finally { button.disabled = false; }
 }));
 
