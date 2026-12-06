@@ -10,12 +10,15 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="apple-touch-icon" href="./icon-180.png">
   <link rel="icon" href="./icon-192.png">
-  <link rel="stylesheet" href="./style.css?v=14">
-  <script type="module" src="./app.js?v=14"></script>
+  <link rel="stylesheet" href="./style.css?v=15">
+  <script type="module" src="./app.js?v=15"></script>
   <title>IronLog | יומן אימונים</title>
 </head>
 <body>
-  <header><div class="brand"><img src="./icon-192.png" alt="" width="38" height="38"><span dir="ltr">IronLog</span></div><button id="logout" class="subtle" hidden>יציאה</button></header>
+  <header><div class="brand"><img src="./icon-192.png" alt="" width="38" height="38"><span dir="ltr">IronLog</span></div><div class="row header-actions">
+      <select id="theme" aria-label="מצב תצוגה"><option value="auto">מערכת</option><option value="light">בהיר</option><option value="dark">כהה</option></select>
+      <button id="logout" class="subtle" hidden>יציאה</button>
+    </div></header>
   <main>
     <p id="status" role="status" aria-live="polite" hidden></p>
     <section id="auth">
@@ -93,7 +96,7 @@
         </details>
       </section>
       <section id="catalog" hidden>
-        <h1>קטלוג התרגילים</h1><label>חיפוש<input id="search" type="search"></label><label class="catalog-filter"><input id="catalog-favorites" type="checkbox"> מועדפים בלבד</label><ul id="catalog-list"></ul>
+        <h1>קטלוג התרגילים</h1><label>חיפוש<input id="search" type="search"></label><label class="catalog-filter"><input id="catalog-favorites" type="checkbox"> מועדפים בלבד</label><label class="catalog-filter"><input id="catalog-phase-only" type="checkbox"> שרירים פעילים בתקופה בלבד</label><ul id="catalog-list"></ul>
       </section>
     </section>
   </main>

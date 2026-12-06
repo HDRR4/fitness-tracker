@@ -17,6 +17,17 @@ let session, refreshInFlight, catalog = [], items = [], draftId, startedAt;
 let offset = 0;
 let draggedExercise = null;
 const pageSize = 20;
+const themeSetting = $('#theme');
+const themes = new Set(['auto','light','dark']);
+const savedTheme = localStorage.getItem('ironlog-theme');
+const initialTheme = themes.has(savedTheme) ? savedTheme : 'auto';
+themeSetting.querySelector('option[value="' + initialTheme + '"]').selected = true;
+document.documentElement.dataset.theme = initialTheme;
+themeSetting.addEventListener('change', () => {
+  document.documentElement.dataset.theme = themeSetting.value;
+  localStorage.setItem('ironlog-theme', themeSetting.value);
+});
+
 const sessionKey = 'ironlog-session';
 
 function setSession(value) {
@@ -126,6 +137,7 @@ function signOut() {
   $('#catalog-list').replaceChildren();
   $('#search').value = '';
   $('#catalog-favorites').checked = false;
+  $('#catalog-phase-only').checked = false;
   $('#muscle-list').replaceChildren();
   $('#phase-editor').open = false;
   $('#phase-settings').replaceChildren();
@@ -296,12 +308,34 @@ function action(text, callback, className) {
   button.addEventListener('click', callback);
   return button;
 }
+function removeWithUndo(collection, index, label) {
+  const owner = session?.user?.id;
+  const workout = draftId;
+  const [removed] = collection.splice(index,1);
+  renderItems();
+  saveDraft();
+  message(label);
+  const undo = action('ביטול', () => {
+    if (!owner || session?.user?.id !== owner || draftId !== workout ||
+        (collection !== items && !items.some(item => item.sets === collection))) return;
+    collection.splice(index,0,removed);
+    renderItems();
+    saveDraft();
+    message('הפעולה בוטלה.');
+  },'subtle');
+  $('#status').append(' ',undo);
+}
+
 function renderItems() {
+  const finish = $('#workout button[type=submit]');
+  const hasPending = items.some(item => item.sets.some(set => !set.completed));
+  const hasCompleted = items.some(item => item.sets.some(set => set.completed));
+  finish.textContent = hasPending && hasCompleted ? 'סיום עם הסטים שאושרו' : 'שמירת אימון';
   $('#items').replaceChildren(...items.map((item, itemIndex) => {
     const panel = node('section', undefined, 'panel');
     const title = node('div', undefined, 'row spread');
     title.append(node('h2', item.exercise.name_he),
-      action('הסרת תרגיל', () => { items.splice(itemIndex, 1); renderItems(); saveDraft(); }, 'subtle'));
+      action('הסרת תרגיל', () => removeWithUndo(items, itemIndex, 'התרגיל הוסר.'), 'subtle'));
     const move = direction => {
       const next = itemIndex + direction;
       if (next < 0 || next >= items.length) return;
@@ -347,7 +381,7 @@ function renderItems() {
     const list = node('div', undefined, 'sets');
     item.sets.forEach((set, index) => {
       const row = node('div', undefined, 'set');
-      const remove = action('×', () => { item.sets.splice(index, 1); renderItems(); saveDraft(); }, 'remove');
+      const remove = action('×', () => removeWithUndo(item.sets, index, 'הסט הוסר.'), 'remove');
       remove.disabled = item.sets.length === 1;
       remove.setAttribute('aria-label', 'הסרת סט ' + (index + 1));
       const heading = node('div', undefined, 'row spread');
@@ -828,11 +862,15 @@ function showCatalog() {
   const query = $('#search').value.trim().toLocaleLowerCase();
   const favoritesKey = accountKey('favorite-exercises');
   const favorites = new Set(JSON.parse(localStorage.getItem(favoritesKey) || '[]'));
+  const period = JSON.parse(localStorage.getItem(accountKey('catalog-period')) || 'null');
   const groups = new Map();
   for (const item of catalog) {
     if (!(item.name_he + ' ' + item.name_en).toLocaleLowerCase().includes(query)) continue;
     if ($('#catalog-favorites').checked && !favorites.has(item.id)) continue;
-    const main = item.exercise_muscles?.find(link => link.role === 'primary')?.muscles;
+    const primary = item.exercise_muscles?.filter(link => link.role === 'primary') ?? [];
+    const main = primary[0]?.muscles;
+    if ($('#catalog-phase-only').checked && period &&
+        primary.every(link => !['active','priority'].includes(period[link.muscles?.id]))) continue;
     const group = main?.name_he ?? 'תרגילים נוספים';
     if (!groups.has(group)) groups.set(group, []);
     groups.get(group).push(item);
@@ -861,6 +899,14 @@ function showCatalog() {
         if (muscles.length) row.append(node('p', label + ' · ' + muscles.join(', '), 'muted'));
       }
       if (item.cues) row.append(node('p', item.cues));
+      const technique = node('details');
+      technique.append(node('summary','שלבי ביצוע'));
+      if (item.metric === 'seconds') {
+        technique.append(node('p','איזומטרי: שמירה על התנוחה לאורך הזמן שנבחר.'));
+      } else {
+        technique.append(node('p','קונצנטרי: תנועת העבודה · איזומטרי: עצירה מבוקרת במידת הצורך · אקסצנטרי: חזרה מבוקרת לנקודת ההתחלה.'));
+      }
+      row.append(technique);
       const favorite = action(favorites.has(item.id) ? 'הסרה מהמועדפים' : 'הוספה למועדפים', () => {
         if (favorites.has(item.id)) favorites.delete(item.id);
         else favorites.add(item.id);
@@ -877,6 +923,21 @@ function showCatalog() {
     list.append(section);
   }
   if (!groups.size) list.append(node('li', 'אין תרגילים מתאימים.'));
+}
+async function refreshCatalogPeriod() {
+  const owner = session.user.id;
+  try {
+    const [phase] = await rest('training_phases?select=phase_muscles(muscle_id,status)&active=eq.true&limit=1');
+    if (session?.user?.id !== owner) return;
+    const key = accountKey('catalog-period');
+    if (phase) localStorage.setItem(key, JSON.stringify(Object.fromEntries(
+      phase.phase_muscles.map(row => [row.muscle_id,row.status])
+    )));
+    else localStorage.removeItem(key);
+    if ($('#catalog-phase-only').checked && !$('#catalog').hidden) showCatalog();
+  } catch (error) {
+    if (!(error instanceof TypeError)) console.error('Catalog period could not load', error);
+  }
 }
 let muscleRequest = 0;
 async function showMuscles() {
@@ -906,6 +967,7 @@ async function showMuscles() {
         choices.append(action(exercise.name_he, task(async () => {
           $('#search').value = exercise.name_he;
           $('#catalog-favorites').checked = false;
+          $('#catalog-phase-only').checked = false;
           await view('catalog');
         }), 'subtle'));
       }
@@ -935,6 +997,37 @@ async function showCoverage() {
   ]);
   const lastDirect = new Map(latest.map(row => [row.muscle_id,row.last_direct]));
   if (session?.user?.id !== owner) return;
+  renderCoverage(rows, lastDirect);
+}
+
+let mapMode = 'weekly';
+const coverageLegends = {
+  weekly:'ירוק: היעד הושג · כתום: כיסוי חלקי · אדום: טרם בוצע סט ישיר · אפור: מושהה · כחול: אין יעד',
+  live:'ירוק: סט ישיר אושר · כתום: סט משני אושר · כחול: טרם סומן · אפור: מושהה',
+  recovery:'אדום: פחות מיממה · כתום: יום עד יומיים · ירוק: יותר מיומיים · כחול: אין נתון · אפור: מושהה. הצבעים משקפים זמן מהעבודה הישירה האחרונה.'
+};
+function renderCoverage(rows, lastDirect) {
+  const worked = new Map();
+  for (const item of items) {
+    if (!item.sets.some(set => set.completed)) continue;
+    for (const link of item.exercise.exercise_muscles ?? []) {
+      const id = link.muscles?.id;
+      if (id && worked.get(id) !== 'primary') worked.set(id,link.role);
+    }
+  }
+  const mode = node('select');
+  mode.setAttribute('aria-label','תצוגת מפת השרירים');
+  for (const [value,label] of Object.entries({weekly:'כיסוי שבועי',live:'אימון נוכחי',recovery:'אומדן התאוששות'})) {
+    const option = node('option',label);
+    option.value = value;
+    if (value === mapMode) option.selected = true;
+    mode.append(option);
+  }
+  mode.addEventListener('change', () => {
+    mapMode = mode.value;
+    renderCoverage(rows,lastDirect);
+    $('#muscle-map select').focus();
+  });
   const panel = $('#muscle-map');
   const detail = node('div', 'בחרו קבוצת שרירים להצגת היעד והסטים.');
   detail.setAttribute('aria-live', 'polite');
@@ -955,8 +1048,15 @@ async function showCoverage() {
       if (!position) continue;
       const target = Number(row.weekly_target);
       const direct = Number(row.direct_sets);
-      const status = row.status === 'paused' ? 'paused' : target === 0 ? 'untargeted' :
-        direct >= target ? 'met' : direct > 0 ? 'partial' : 'missing';
+      let status = target === 0 ? 'untargeted' : direct >= target ? 'met' : direct > 0 ? 'partial' : 'missing';
+      if (mapMode === 'live') status = worked.get(row.muscle_id) === 'primary' ? 'met' :
+        worked.has(row.muscle_id) ? 'partial' : 'untargeted';
+      if (mapMode === 'recovery') {
+        const last = lastDirect.get(row.muscle_id);
+        const hours = last ? (Date.now() - Date.parse(last)) / 3600000 : null;
+        status = hours === null ? 'untargeted' : hours >= 48 ? 'met' : hours >= 24 ? 'partial' : 'missing';
+      }
+      if (row.status === 'paused') status = 'paused';
       const [x,y] = position;
       const marker = svg('circle', { cx:x, cy:y, r:'5.5', fill:coverageColors[status],
         role:'button', tabindex:'0', 'aria-label':row.name_he });
@@ -980,6 +1080,7 @@ async function showCoverage() {
           for (const exercise of exercises.slice(0,4)) links.append(action(exercise.name_he, task(async () => {
             $('#search').value = exercise.name_he;
             $('#catalog-favorites').checked = false;
+            $('#catalog-phase-only').checked = false;
             await view('catalog');
           }),'subtle'));
           detail.append(links);
@@ -994,8 +1095,7 @@ async function showCoverage() {
     figure.append(body);
     figures.append(figure);
   }
-  panel.replaceChildren(figures, detail, node('p',
-    'ירוק: היעד הושג · כתום: כיסוי חלקי · אדום: טרם בוצע סט ישיר · אפור: מושהה · כחול: אין יעד', 'muted'));
+  panel.replaceChildren(mode, figures, detail, node('p',coverageLegends[mapMode],'muted'));
 }
 
 const phaseStates = { active: 'פעיל', priority: 'בעדיפות', paused: 'מושהה' };
@@ -1299,6 +1399,7 @@ async function view(name) {
   if (name === 'history') await history();
   if (name === 'catalog') {
     showCatalog();
+    void refreshCatalogPeriod();
     const last = localStorage.getItem(accountKey('catalog-group'));
     if (!$('#search').value && last) {
       [...$('#catalog-list').children].find(section => section.dataset.group === last)?.scrollIntoView({block:'start'});
@@ -1312,6 +1413,7 @@ for (const button of document.querySelectorAll('[data-view]')) {
 }
 $('#search').addEventListener('input', showCatalog);
 $('#catalog-favorites').addEventListener('change', showCatalog);
+$('#catalog-phase-only').addEventListener('change', showCatalog);
 $('#history-more').addEventListener('click', task(async event => {
   const button = event.currentTarget;
   button.disabled = true;
