@@ -985,6 +985,36 @@ const mapPositions = {
     triceps:[29,62], lowerback:[60,79], glutes:[50,97], hamstrings:[48,121], calves:[48,150], soleus:[48,166],
     sidedelt:[84,46] }
 };
+const muscleAnatomy = {
+  neck: 'Sternocleidomastoid, scalenes, deep neck flexors and extensors',
+  chest: 'Pectoralis major and minor',
+  lats: 'Latissimus dorsi',
+  upperback: 'Rhomboid major and minor, middle trapezius',
+  lowerback: 'Lumbar erector spinae, multifidus and quadratus lumborum',
+  traps: 'Upper, middle and lower trapezius fibers',
+  frontdelt: 'Anterior deltoid',
+  sidedelt: 'Middle deltoid',
+  reardelt: 'Posterior deltoid',
+  biceps: 'Biceps brachii, brachialis and brachioradialis',
+  triceps: 'Long, lateral and medial heads of triceps brachii',
+  forearms: 'Wrist and finger flexors and extensors',
+  abs: 'Rectus abdominis',
+  externaloblique: 'External abdominal oblique',
+  internaloblique: 'Internal abdominal oblique',
+  core: 'Transversus abdominis and other deep trunk stabilizers',
+  quads: 'Rectus femoris, vastus lateralis, medialis and intermedius',
+  hamstrings: 'Biceps femoris, semitendinosus and semimembranosus',
+  adductors: 'Adductor longus, brevis and magnus, gracilis and pectineus',
+  abductors: 'Gluteus medius, gluteus minimus and tensor fasciae latae',
+  glutes: 'Gluteus maximus',
+  calves: 'Medial and lateral heads of gastrocnemius',
+  soleus: 'Soleus',
+  tibialis: 'Tibialis anterior'
+};
+const bodyContours = {
+  front:'M36 41Q49 39 58 45L58 56Q46 57 38 51 M84 41Q71 39 62 45V56Q74 57 82 51 M60 57V89 M49 65H71 M47 74H73 M48 83H72 M44 94Q47 113 50 135 M76 94Q73 113 70 135 M50 141L50 172 M70 141L70 172',
+  back:'M60 33V92 M45 43L57 54L44 64 M75 43L63 54L76 64 M43 66L57 77 M77 66L63 77 M42 92Q46 105 57 101 M78 92Q74 105 63 101 M44 106Q51 116 50 134 M76 106Q69 116 70 134 M49 140Q43 153 50 166 M71 140Q77 153 70 166'
+};
 const coverageColors = { met:'#487d44', partial:'#ac741d', missing:'#b34440', paused:'#697579', untargeted:'#396f87' };
 
 async function showCoverage() {
@@ -1043,6 +1073,7 @@ function renderCoverage(rows, lastDirect) {
     const body = svg('svg', { viewBox:'0 0 120 190', 'aria-label':figure.textContent });
     body.append(svg('path', { fill:'currentColor', opacity:'.17', d:
       'M60 3a12 12 0 1 1 0 24a12 12 0 0 1 0-24 M53 28H67L68 34L83 37L92 53L101 88L95 101L89 93L79 65L76 83L80 102L76 135L75 153L77 181H65L62 156L61 119H59L58 156L55 181H43L45 153L44 135L40 102L44 83L41 65L31 93L25 101L19 88L28 53L37 37L52 34Z' }));
+    body.append(svg('path', { d:bodyContours[side], fill:'none', stroke:'currentColor', 'stroke-opacity':'.28' }));
     for (const row of rows) {
       const position = positions[row.muscle_id];
       if (!position) continue;
@@ -1067,6 +1098,10 @@ function renderCoverage(rows, lastDirect) {
         detail.textContent = row.name_he + ' · ' + phaseStates[row.status] +
           ' · ' + direct + ' סטים ישירים · ' + row.secondary_sets + ' סטים משניים' +
           (target > 0 ? ' · יעד ' + target : '');
+        const anatomy = node('p',muscleAnatomy[row.muscle_id], 'muscle-anatomy');
+        anatomy.lang = 'en';
+        anatomy.dir = 'ltr';
+        detail.append(anatomy);
         const last = lastDirect.get(row.muscle_id);
         if (last) {
           const hours = Math.max(0, Math.floor((Date.now() - Date.parse(last)) / 3600000));

@@ -48,3 +48,5 @@ input:not([type=range]), textarea, select { font-size: max(16px, 1rem); }
 .primary { color:light-dark(#fff,#19220c); }
 nav button[aria-pressed=true] { background:light-dark(#dcebd5,#33442b); }
 #status[data-error=true] { color:light-dark(#8b2118,#ffb7aa); }
+
+.muscle-anatomy { text-align: start; color: var(--muted); }
