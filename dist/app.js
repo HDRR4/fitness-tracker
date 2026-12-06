@@ -1,0 +1,551 @@
+import { api, publishableKey } from './config.js';
+
+const $ = selector => document.querySelector(selector);
+const node = (tag, text, className) => {
+  const element = document.createElement(tag);
+  if (text !== undefined) element.textContent = text;
+  if (className) element.className = className;
+  return element;
+};
+const message = (text = '', error = false) => {
+  const status = $('#status');
+  status.hidden = !text;
+  status.textContent = text;
+  status.dataset.error = String(error);
+};
+let session, refreshInFlight, catalog = [], items = [], draftId, startedAt;
+let offset = 0;
+const pageSize = 20;
+const sessionKey = 'ironlog-session';
+
+function setSession(value) {
+  session = value;
+  if (value) localStorage.setItem(sessionKey, JSON.stringify(value));
+  else localStorage.removeItem(sessionKey);
+  sessionStorage.removeItem(sessionKey);
+}
+async function request(path, { method = 'GET', data, token, extra = {} } = {}) {
+  const response = await fetch(api + path, {
+    method, cache: 'no-store',
+    headers: { apikey: publishableKey, ...(token && { Authorization: 'Bearer ' + token }),
+      ...(data !== undefined && { 'Content-Type': 'application/json' }), ...extra },
+    body: data === undefined ? undefined : JSON.stringify(data)
+  });
+  const result = (response.headers.get('content-type') || '').includes('application/json')
+    ? await response.json() : null;
+  if (!response.ok) {
+    const authErrors = {
+      invalid_credentials: 'פרטי הכניסה שגויים. אם אין לך חשבון IronLog, לחץ על יצירת חשבון.',
+      email_not_confirmed: 'יש לאמת את כתובת האימייל לפני הכניסה.',
+      email_address_not_authorized: 'שירות האימייל של IronLog לא מורשה לשלוח אימות לכתובת הזו.',
+      email_address_invalid: 'כתובת האימייל אינה תקינה.',
+      weak_password: 'יש לבחור סיסמה חזקה יותר.',
+      signup_disabled: 'הרשמה לחשבונות חדשים אינה זמינה כרגע.',
+      over_email_send_rate_limit: 'נשלחו יותר מדי הודעות אימות. אפשר לנסות שוב מאוחר יותר.'
+    };
+    const explanation = Object.hasOwn(authErrors, result?.error_code) && authErrors[result.error_code];
+    const error = new Error(explanation || 'הפעולה נכשלה (' + response.status + ').');
+    error.status = response.status;
+    throw error;
+  }
+  return result;
+}
+async function token() {
+  if (!session) throw new Error('יש להיכנס לחשבון.');
+  if (session.expires_at > Date.now() / 1000 + 60) return session.access_token;
+  if (!refreshInFlight) {
+    const current = session;
+    refreshInFlight = request('/auth/v1/token?grant_type=refresh_token',
+      { method: 'POST', data: { refresh_token: current.refresh_token } })
+      .then(value => {
+        if (session !== current) throw new Error('החשבון הוחלף.');
+        setSession(value);
+        return value.access_token;
+      })
+      .catch(error => {
+        if (session === current && [400,401,403].includes(error.status)) {
+          signOut();
+          throw new Error('תוקף ההתחברות פג. יש להיכנס מחדש.');
+        }
+        throw error;
+      })
+      .finally(() => { refreshInFlight = null; });
+  }
+  return refreshInFlight;
+}
+async function rest(path, options = {}) {
+  return request('/rest/v1/' + path, { ...options, token: await token() });
+}
+const accountKey = name => 'ironlog-' + name + '-' + session?.user?.id;
+
+function saveDraft() {
+  if (!session?.user?.id) return;
+  localStorage.setItem(accountKey('draft'), JSON.stringify({
+    draftId, startedAt, items,
+    name: $('#workout [name=workoutName]').value,
+    notes: $('#workout [name=notes]').value
+  }));
+}
+
+function restoreDraft() {
+  const draft = JSON.parse(localStorage.getItem(accountKey('draft')) || 'null');
+  if (!draft) return newDraft();
+  ({ draftId, startedAt, items } = draft);
+  $('#workout [name=workoutName]').value = draft.name;
+  $('#workout [name=notes]').value = draft.notes;
+  renderItems();
+}
+
+function newDraft() {
+  items = [];
+  draftId = crypto.randomUUID();
+  startedAt = null;
+  $('#workout').reset();
+  renderItems();
+}
+function signOut() {
+  setSession(null);
+  catalog = [];
+  newDraft();
+  $('#history-list').replaceChildren();
+  $('#catalog-list').replaceChildren();
+  $('#muscle-list').replaceChildren();
+  $('#workspace').hidden = true;
+  $('#logout').hidden = true;
+  $('#auth').hidden = false;
+}
+function task(handler) {
+  return async event => {
+    try { await handler(event); }
+    catch (error) { message(error instanceof TypeError ? 'אין חיבור לשרת. אפשר לנסות שוב.' : error.message, true); }
+  };
+}
+async function enter() {
+  const owner = session.user.id;
+  const key = accountKey('catalog');
+  try {
+    const remoteCatalog = await rest('exercises?select=id,name_he,name_en,metric,equipment,cues&order=name_he');
+    if (session?.user?.id !== owner) return;
+    catalog = remoteCatalog;
+    localStorage.setItem(key, JSON.stringify(catalog));
+  } catch (error) {
+    if (session?.user?.id !== owner) return;
+    const cached = localStorage.getItem(key);
+    if (!(error instanceof TypeError) || !cached) throw error;
+    catalog = JSON.parse(cached);
+  }
+  const select = $('#exercise');
+  select.replaceChildren(...catalog.map(exercise => {
+    const option = node('option', exercise.name_he);
+    option.value = exercise.id;
+    return option;
+  }));
+  $('#auth').hidden = true;
+  $('#workspace').hidden = false;
+  $('#logout').hidden = false;
+  restoreDraft();
+  updateRestTimer();
+  await view('log');
+  void syncPending();
+}
+async function authenticate(signup) {
+  const form = $('#auth-form');
+  if (!form.reportValidity()) return;
+  const buttons = Array.from(form.querySelectorAll('button'));
+  const data = Object.fromEntries(new FormData(form));
+  if (signup && data.password.length < 8) {
+    message('בחרו סיסמה בת 8 תווים לפחות.', true);
+    return;
+  }
+  buttons.forEach(button => { button.disabled = true; });
+  try {
+    const result = await request(signup ? '/auth/v1/signup?redirect_to=' +
+      encodeURIComponent(new URL('./', location.href).href) : '/auth/v1/token?grant_type=password',
+      { method: 'POST', data });
+    form.reset();
+    if (!result.access_token) {
+      message('פתחו את הודעת האימות באימייל ואז חזרו לכאן כדי להיכנס.');
+      return;
+    }
+    setSession(result);
+    await enter();
+  } finally { buttons.forEach(button => { button.disabled = false; }); }
+}
+$('#auth-form').addEventListener('submit', task(async event => {
+  event.preventDefault();
+  await authenticate(false);
+}));
+$('#signup').addEventListener('click', task(() => authenticate(true)));
+$('#logout').addEventListener('click', task(async () => {
+  const accessToken = session?.access_token;
+  signOut();
+  message('יצאתם מהחשבון.');
+  if (accessToken) await request('/auth/v1/logout?scope=local', { method: 'POST', token: accessToken });
+}));
+const copiedSet = ({ weight, reps }) => ({ weight: Number(weight), reps, planned: true });
+const blankSet = exercise => ({ weight: 0, reps: exercise.metric === 'seconds' ? 30 : 8 });
+$('#add-exercise').addEventListener('click', () => {
+  const exercise = catalog.find(exercise => exercise.id === $('#exercise').value);
+  if (!exercise || items.length >= 40) return;
+  startedAt ||= new Date().toISOString();
+  items.push({ exercise, sets: [blankSet(exercise)] });
+  renderItems();
+  saveDraft();
+});
+
+const sliderRanges = {
+  weight: { label: 'משקל', unit: 'ק״ג', min: 0, max: 150, increment: 0.5 },
+  reps: { label: 'חזרות', unit: 'חזרות', min: 1, max: 30, increment: 1 },
+  seconds: { label: 'משך', unit: 'שניות', min: 1, max: 120, increment: 1 }
+};
+
+const weightRanges = { legpress: { max: 245, increment: 8 } };
+
+function slider(model, name, kind, exercise) {
+  const range = sliderRanges[kind];
+  const { label, unit, min, max, increment } = kind === 'weight'
+    ? { ...range, ...weightRanges[exercise.id] } : range;
+  const formatter = new Intl.NumberFormat('he-IL', { maximumFractionDigits: 2 });
+  const container = node('div', undefined, 'slider-field');
+  const caption = node('label', undefined, 'slider-caption');
+  const input = node('input');
+  input.type = 'range';
+  input.id = crypto.randomUUID();
+  const intervals = Math.ceil((max - min) / increment);
+  input.min = '0';
+  input.max = String(intervals);
+  input.step = '1';
+  input.dir = 'ltr';
+  caption.htmlFor = input.id;
+  caption.append(node('span', label));
+  const value = node('span', undefined, 'slider-value');
+  value.setAttribute('aria-hidden', 'true');
+  caption.append(value);
+
+  const precise = node('input');
+  precise.type = 'number';
+  precise.inputMode = kind === 'weight' && increment < 1 ? 'decimal' : 'numeric';
+  precise.min = String(min);
+  precise.max = String(max);
+  precise.step = String(kind === 'weight' ? Math.min(1, increment) : 1);
+  precise.setAttribute('aria-label', label + ' מדויק');
+  const valueAt = index => Math.min(max, min + index * increment);
+  const indexAt = current => current === max ? intervals : Math.round((current - min) / increment);
+
+  function display(next, edited = true) {
+    if (edited) {
+      model[name] = Math.min(max, Math.max(min, next));
+      model.edited = true;
+      saveDraft();
+    }
+    const current = model[name];
+    input.value = String(indexAt(current));
+    precise.value = String(current);
+    value.textContent = formatter.format(current) + ' ' + unit;
+    input.setAttribute('aria-valuetext', value.textContent);
+    decrease.disabled = current <= min;
+    increase.disabled = current >= max;
+  }
+
+  const decrease = action('−', () => display(valueAt(Math.max(0, Math.ceil((model[name] - min) / increment) - 1))), 'slider-step');
+  const increase = action('+', () => display(valueAt(Math.floor((model[name] - min) / increment) + 1)), 'slider-step');
+  decrease.setAttribute('aria-label', 'הפחתת ' + label);
+  increase.setAttribute('aria-label', 'הגדלת ' + label);
+  input.addEventListener('input', () => display(valueAt(Number(input.value))));
+  precise.addEventListener('change', () => {
+    const step = Number(precise.step);
+    const next = Number(precise.value);
+    if (!precise.value || !Number.isFinite(next)) return display(model[name], false);
+    display(Math.round(next / step) * step);
+  });
+  const controls = node('div', undefined, 'slider-controls');
+  controls.dir = 'ltr';
+  controls.append(decrease, input, increase);
+  const exact = node('details');
+  exact.append(node('summary', 'הזנה מדויקת'), precise);
+  container.append(caption, controls, exact);
+  display(model[name], false);
+  return container;
+}
+function action(text, callback, className) {
+  const button = node('button', text, className);
+  button.type = 'button';
+  button.addEventListener('click', callback);
+  return button;
+}
+function renderItems() {
+  $('#items').replaceChildren(...items.map((item, itemIndex) => {
+    const panel = node('section', undefined, 'panel');
+    const title = node('div', undefined, 'row spread');
+    title.append(node('h2', item.exercise.name_he),
+      action('הסרת תרגיל', () => { items.splice(itemIndex, 1); renderItems(); saveDraft(); }, 'subtle'));
+    const list = node('div', undefined, 'sets');
+    item.sets.forEach((set, index) => {
+      const row = node('div', undefined, 'set');
+      const remove = action('×', () => { item.sets.splice(index, 1); renderItems(); saveDraft(); }, 'remove');
+      remove.disabled = item.sets.length === 1;
+      remove.setAttribute('aria-label', 'הסרת סט ' + (index + 1));
+      const heading = node('div', undefined, 'row spread');
+      heading.append(node('strong', 'סט ' + (index + 1)), remove);
+      const confirm = action(set.completed ? 'ביטול אישור' : 'אישור סט', () => {
+        set.completed = !set.completed;
+        const next = item.sets[index + 1];
+        if (set.completed) {
+          item.restUntil = Date.now() + 90000;
+          if (next && !next.edited && !next.planned && !next.completed) {
+            next.weight = set.weight;
+            next.reps = set.reps;
+          }
+        }
+        renderItems();
+        saveDraft();
+        updateRestTimer();
+      }, set.completed ? 'subtle' : 'primary');
+      confirm.setAttribute('aria-pressed', String(Boolean(set.completed)));
+      const duplicate = action('שכפול סט', () => {
+        item.sets.splice(index + 1, 0, { weight: set.weight, reps: set.reps, planned: true });
+        renderItems();
+        saveDraft();
+      }, 'subtle');
+      duplicate.disabled = item.sets.length >= 30;
+      row.append(heading, slider(set, 'weight', 'weight', item.exercise),
+        slider(set, 'reps', item.exercise.metric === 'seconds' ? 'seconds' : 'reps', item.exercise),
+        confirm, duplicate);
+      list.append(row);
+    });
+    const add = action('הוספת סט', () => { const last = item.sets.findLast(set => set.completed);
+      item.sets.push(last ? { weight: last.weight, reps: last.reps } : blankSet(item.exercise));
+      renderItems();
+      saveDraft(); });
+    add.disabled = item.sets.length >= 30;
+    panel.append(title, list, add);
+    return panel;
+  }));
+}
+function updateRestTimer() {
+  const until = Math.max(0, ...items.map(item => item.restUntil || 0));
+  const seconds = Math.max(0, Math.ceil((until - Date.now()) / 1000));
+  const output = $('#rest-timer');
+  output.hidden = seconds === 0;
+  output.textContent = 'מנוחה · ' + Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
+}
+setInterval(updateRestTimer, 1000);
+$('#workout').addEventListener('input', event => {
+  if (['workoutName', 'notes'].includes(event.target.name)) saveDraft();
+});
+let syncing = false;
+async function syncPending() {
+  if (syncing || !session?.user?.id) return;
+  const key = accountKey('pending');
+  const pending = JSON.parse(localStorage.getItem(key) || '[]');
+  if (!pending.length) return;
+  syncing = true;
+  try {
+    for (const payload of pending) {
+      if (key !== accountKey('pending')) return;
+      await rest('rpc/ironlog_save_workout', { method: 'POST', data: payload });
+      const remaining = JSON.parse(localStorage.getItem(key) || '[]')
+        .filter(workout => workout.workout_id !== payload.workout_id);
+      localStorage.setItem(key, JSON.stringify(remaining));
+    }
+    if (key === accountKey('pending')) message('האימונים סונכרנו.');
+  } catch (error) {
+    if (key === accountKey('pending')) {
+      message(error instanceof TypeError ? 'האימון שמור במכשיר וממתין לחיבור.' :
+        'האימון שמור במכשיר. הסנכרון נכשל. ' + error.message, true);
+    }
+  } finally { syncing = false; }
+}
+window.addEventListener('online', syncPending);
+$('#sync').addEventListener('click', syncPending);
+$('#workout').addEventListener('submit', task(async event => {
+  event.preventDefault();
+  if (!items.length) { message('יש להוסיף לפחות תרגיל אחד.', true); return; }
+  const form = event.currentTarget;
+  const data = new FormData(form);
+  const name = data.get('workoutName').trim();
+  if (!name) { message('יש להזין שם אימון.', true); return; }
+  const completed = items.map(item => ({
+    exercise: item.exercise.id,
+    sets: item.sets.filter(set => set.completed).map(({weight, reps}) => ({weight, reps}))
+  })).filter(item => item.sets.length);
+  if (!completed.length) { message('יש לאשר לפחות סט אחד לפני שמירת האימון.', true); return; }
+  const key = accountKey('pending');
+  const pending = JSON.parse(localStorage.getItem(key) || '[]');
+  if (!pending.some(workout => workout.workout_id === draftId)) {
+    pending.push({
+      workout_id: draftId, workout_name: name, workout_started: startedAt,
+      workout_notes: data.get('notes'), items: completed
+    });
+    localStorage.setItem(key, JSON.stringify(pending));
+  }
+  localStorage.removeItem(accountKey('draft'));
+  newDraft();
+  updateRestTimer();
+  message('האימון נשמר במכשיר.');
+  await syncPending();
+}));
+
+const projection = 'id,name,started_at,completed_at,notes,workout_exercises(position,exercise_id,exercises(name_he,metric),workout_sets(position,weight,reps,side,completed))';
+async function history(more = false) {
+  const start = more ? offset : 0;
+  const rows = await rest('workouts?select=' + projection + '&order=started_at.desc,id.desc&limit=' + pageSize + '&offset=' + start);
+  const list = $('#history-list');
+  if (!more) list.replaceChildren();
+  if (!rows.length && !more) list.append(node('p', 'עדיין אין אימונים שמורים.', 'muted'));
+  for (const workout of rows) {
+    const card = node('details', undefined, 'card');
+    const date = new Intl.DateTimeFormat('he-IL', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(workout.started_at));
+    card.append(node('summary', workout.name + ' · ' + date));
+    if (workout.notes) card.append(node('p', workout.notes));
+    const exercises = node('ul');
+    for (const item of workout.workout_exercises.sort((a,b) => a.position-b.position)) {
+      const row = node('li');
+      row.append(node('h2', item.exercises?.name_he || 'תרגיל'));
+      const unit = item.exercises?.metric === 'seconds' ? 'שנ׳' : 'חזרות';
+      row.append(node('p', item.workout_sets.sort((a,b) => a.position-b.position)
+        .map(set => set.weight + ' ק״ג × ' + set.reps + ' ' + unit).join(' · ')));
+      exercises.append(row);
+    }
+    const duplicate = action('שכפול לאימון חדש', task(async () => {
+      if (items.length) { message('יש לסיים את האימון הפעיל לפני שכפול.'); return; }
+      const copied = workout.workout_exercises.flatMap(item => {
+        const exercise = catalog.find(entry => entry.id === item.exercise_id);
+        const sets = item.workout_sets.filter(set => set.completed).map(copiedSet);
+        return exercise && sets.length ? [{ exercise, sets }] : [];
+      });
+      if (!copied.length) { message('אין תרגילים זמינים לשכפול.', true); return; }
+      items = copied;
+      startedAt = new Date().toISOString();
+      $('#workout [name=workoutName]').value = workout.name;
+      renderItems();
+      saveDraft();
+      await view('log');
+    }), 'subtle');
+    card.append(exercises, duplicate);
+    list.append(card);
+  }
+  offset = start + rows.length;
+  $('#history-more').hidden = rows.length < pageSize;
+}
+const illustratedExercises = new Set(["abduction","adduction","bicycle","chestpress","crunch","curl","deadbug","declinecrunch","glutepress","hacksquat","hipthrust","lateralraise","legextension","legpress","lyingcurl","neckiso","plank","pulldown","pushdown","rdl","reversecrunch","rotation","row","seatedcalf","seatedcurl","sideplank","standingcalf","standingcurl","tibband","tibraise"]);
+function showCatalog() {
+  const query = $('#search').value.trim().toLocaleLowerCase();
+  const matches = catalog.filter(item => (item.name_he+' '+item.name_en).toLocaleLowerCase().includes(query));
+  $('#catalog-list').replaceChildren(...matches.map(item => {
+    const row = node('li', undefined, 'panel');
+    if (illustratedExercises.has(item.id)) {
+      const image = node('img', undefined, 'exercise-pose');
+      image.src = './pose-' + item.id + '.svg';
+      image.alt = 'המחשת התרגיל ' + item.name_he;
+      image.loading = 'lazy';
+      row.append(image);
+    }
+    row.append(node('h2', item.name_he), node('p', item.name_en, 'muted'));
+    if (item.cues) row.append(node('p', item.cues));
+    return row;
+  }));
+  if (!matches.length) $('#catalog-list').append(node('li', 'אין תרגילים מתאימים.'));
+}
+let muscleRequest = 0;
+async function showMuscles() {
+  const request = ++muscleRequest;
+  const owner = session?.user?.id;
+  const list = $('#muscle-list');
+  list.replaceChildren(node('p', 'טוען שרירים…'));
+  let rows;
+  try {
+    rows = await rest('rpc/ironlog_muscle_week', { method: 'POST', data: {
+      zone_name: Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Jerusalem'
+    } });
+  } catch (error) {
+    if (request === muscleRequest) list.replaceChildren();
+    throw error;
+  }
+  if (request !== muscleRequest || !session || session.user?.id !== owner) return;
+  list.replaceChildren(...rows.map(row => {
+    const card = node('article', undefined, 'panel');
+    const count = Number(row.workouts_this_week);
+    card.append(node('h2', row.name_he),
+      node('p', count === 1 ? 'אימון אחד השבוע' : count + ' אימונים השבוע', 'muscle-count'));
+    if (row.suggestions.length) {
+      card.append(node('strong', 'תרגילים מומלצים'));
+      const choices = node('div', undefined, 'muscle-choices');
+      for (const exercise of row.suggestions) {
+        choices.append(action(exercise.name_he, task(async () => {
+          $('#search').value = exercise.name_he;
+          await view('catalog');
+        }), 'subtle'));
+      }
+      card.append(choices);
+    }
+    return card;
+  }));
+  if (!rows.length) list.append(node('p', 'אין כרגע שרירים להצגה. לאחר שמירת אימון יופיעו כאן השרירים שעבדו בו, או השרירים שהוגדרו בתקופת האימון הפעילה.', 'muted'));
+}
+async function view(name) {
+  message();
+  for (const button of document.querySelectorAll('[data-view]')) {
+    const active = button.dataset.view === name;
+    button.setAttribute('aria-pressed', String(active));
+    $('#' + button.dataset.view).hidden = !active;
+  }
+  if (name === 'history') await history();
+  if (name === 'catalog') showCatalog();
+  if (name === 'muscles') await showMuscles();
+}
+for (const button of document.querySelectorAll('[data-view]')) {
+  button.addEventListener('click', task(() => view(button.dataset.view)));
+}
+$('#search').addEventListener('input', showCatalog);
+$('#history-more').addEventListener('click', task(async event => {
+  const button = event.currentTarget;
+  button.disabled = true;
+  try { await history(true); } finally { button.disabled = false; }
+}));
+$('#export').addEventListener('click', task(async event => {
+  const button = event.currentTarget;
+  button.disabled = true;
+  try {
+    const userId = session.user?.id ?? (await request('/auth/v1/user', { token: await token() })).id;
+    const tables = {
+      profiles: 'user_id', training_phases: 'id', phase_muscles: 'phase_id,muscle_id',
+      user_equipment: 'id', workout_programs: 'id', workouts: 'id', workout_exercises: 'id',
+      workout_sets: 'id', exercise_notes: 'id', training_restrictions: 'id',
+      body_measurements: 'id', progress_photos: 'id'
+    };
+    const payload = { format: 1, exported_at: new Date().toISOString(), tables: {} };
+    for (const [table, order] of Object.entries(tables)) {
+      const all = [];
+      for (let start = 0; ; start += 100) {
+        const page = await rest(table + '?user_id=eq.' + encodeURIComponent(userId) +
+          '&order=' + order + '&limit=100&offset=' + start);
+        all.push(...page);
+        if (page.length < 100) break;
+      }
+      payload.tables[table] = all;
+    }
+    const url = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }));
+    const link = node('a');
+    link.href = url;
+    link.download = 'ironlog-export-' + payload.exported_at.slice(0,10) + '.json';
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+    message('קובץ הנתונים נוצר.');
+  } finally { button.disabled = false; }
+}));
+
+if (location.hash.includes('access_token=') || location.hash.includes('error=')) {
+  window.history.replaceState(null, '', location.pathname + location.search);
+}
+try {
+  const stored = localStorage.getItem(sessionKey);
+  session = JSON.parse(stored ?? sessionStorage.getItem(sessionKey) ?? 'null');
+  if (!stored && session) setSession(session);
+  if (session) await enter();
+} catch {
+  message('לא ניתן לטעון את החשבון. אפשר להיכנס שוב.', true);
+}
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});

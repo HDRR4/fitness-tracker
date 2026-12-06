@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#151917">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="IronLog">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://yacnkhmdnagrrwuyybxt.supabase.co; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="apple-touch-icon" href="./icon-180.png">
+  <link rel="icon" href="./icon-192.png">
+  <link rel="stylesheet" href="./style.css?v=7">
+  <script type="module" src="./app.js?v=7"></script>
+  <title>IronLog | יומן אימונים</title>
+</head>
+<body>
+  <header><div class="brand"><img src="./icon-192.png" alt="" width="38" height="38"><span dir="ltr">IronLog</span></div><button id="logout" class="subtle" hidden>יציאה</button></header>
+  <main>
+    <p id="status" role="status" aria-live="polite" hidden></p>
+    <section id="auth">
+      <h1>יומן אימוני כוח</h1>
+      <p class="muted">תיעוד תרגילים, סטים והתקדמות לאורך זמן.</p>
+      <form id="auth-form" class="panel">
+        <label>אימייל<input name="email" type="email" autocomplete="email" required></label>
+        <label>סיסמה<input name="password" type="password" autocomplete="current-password" required></label>
+        <button type="submit" class="primary">כניסה</button>
+        <button type="button" id="signup" class="subtle">יצירת חשבון</button>
+      </form>
+      <details class="install"><summary>התקנה באייפון</summary><p>פתחו את IronLog ב־Safari, הקישו על שיתוף ובחרו ״הוספה למסך הבית״.</p></details>
+    </section>
+    <section id="workspace" hidden>
+      <nav aria-label="תצוגות"><button data-view="log" aria-pressed="true">אימון</button><button data-view="history" aria-pressed="false">היסטוריה</button><button data-view="catalog" aria-pressed="false">תרגילים</button><button data-view="muscles" aria-pressed="false">שרירים</button></nav>
+      <section id="log">
+        <h1>אימון</h1>
+        <p id="rest-timer" hidden></p>
+        <button id="sync" type="button" class="subtle">סנכרון אימונים</button>
+        <form id="workout">
+          <div class="panel"><label>שם האימון<input name="workoutName" maxlength="100" value="אימון כוח" required></label>
+          <label>הערות<textarea name="notes" rows="2" maxlength="2000"></textarea></label></div>
+          <div id="items"></div>
+          <div class="row add"><label for="exercise">תרגיל<select id="exercise"></select></label><button id="add-exercise" type="button">הוספה</button></div>
+          <button class="primary save" type="submit">שמירת אימון</button>
+        </form>
+      </section>
+      <section id="history" hidden>
+        <div class="row spread"><h1>היסטוריית אימונים</h1><button id="export" class="subtle">ייצוא נתונים</button></div>
+        <div id="history-list"></div><button id="history-more" hidden>אימונים קודמים</button>
+      </section>
+      <section id="muscles" hidden>
+        <h1>השרירים שלי</h1>
+        <p class="muted">האימונים שהושלמו מאז יום ראשון. כל אימון נספר פעם אחת לכל שריר שעבד בו.</p>
+        <div id="muscle-list" aria-live="polite"></div>
+      </section>
+      <section id="catalog" hidden>
+        <h1>קטלוג התרגילים</h1><label>חיפוש<input id="search" type="search"></label><ul id="catalog-list"></ul>
+      </section>
+    </section>
+  </main>
+</body>
+</html>
