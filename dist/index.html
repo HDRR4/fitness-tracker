@@ -10,8 +10,8 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="apple-touch-icon" href="./icon-180.png">
   <link rel="icon" href="./icon-192.png">
-  <link rel="stylesheet" href="./style.css?v=7">
-  <script type="module" src="./app.js?v=7"></script>
+  <link rel="stylesheet" href="./style.css?v=8">
+  <script type="module" src="./app.js?v=8"></script>
   <title>IronLog | יומן אימונים</title>
 </head>
 <body>
@@ -50,6 +50,11 @@
       <section id="muscles" hidden>
         <h1>השרירים שלי</h1>
         <p class="muted">האימונים שהושלמו מאז יום ראשון. כל אימון נספר פעם אחת לכל שריר שעבד בו.</p>
+        <details id="phase-editor" class="card">
+          <summary>תקופת אימון ויעדים</summary>
+          <div id="phase-settings"></div>
+        </details>
+        <div id="muscle-map" class="panel"></div>
         <div id="muscle-list" aria-live="polite"></div>
       </section>
       <section id="catalog" hidden>

@@ -12,3 +12,12 @@
 #catalog-list li{display:flow-root}.exercise-pose{float:inline-end;width:clamp(6rem,26vw,9rem);height:auto;aspect-ratio:4/3;margin-inline-start:.75rem;border-radius:.65rem}.muscle-count{color:var(--green);font-weight:650}.muscle-choices{display:flex;gap:.45rem;flex-wrap:wrap;margin-top:.55rem}
 
 input:not([type=range]), textarea, select { font-size: max(16px, 1rem); }
+
+.phase-target { display: grid; grid-template-columns: minmax(0, 1fr) 8rem 5rem; gap: .5rem; align-items: center; margin: .5rem 0; }
+.phase-target label { margin: 0; }
+.phase-target select, .phase-target input { padding-inline: .4rem; }
+
+.muscle-figures { display: flex; gap: .5rem; text-align: center; justify-content: center; }
+.muscle-figures svg { display: block; width: min(36vw, 9rem); height: auto; }
+.muscle-figures circle { cursor: pointer; stroke: var(--surface); stroke-width: .8; }
+.muscle-figures circle:focus { stroke: var(--text); stroke-width: 1.5; }

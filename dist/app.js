@@ -110,6 +110,9 @@ function signOut() {
   $('#history-list').replaceChildren();
   $('#catalog-list').replaceChildren();
   $('#muscle-list').replaceChildren();
+  $('#phase-editor').open = false;
+  $('#phase-settings').replaceChildren();
+  $('#muscle-map').replaceChildren();
   $('#workspace').hidden = true;
   $('#logout').hidden = true;
   $('#auth').hidden = false;
@@ -483,6 +486,145 @@ async function showMuscles() {
   }));
   if (!rows.length) list.append(node('p', 'אין כרגע שרירים להצגה. לאחר שמירת אימון יופיעו כאן השרירים שעבדו בו, או השרירים שהוגדרו בתקופת האימון הפעילה.', 'muted'));
 }
+const mapPositions = {
+  front: { neck:[60,29], frontdelt:[34,43], chest:[52,49], biceps:[28,61], forearms:[24,83],
+    abs:[60,71], core:[60,85], externaloblique:[44,74], internaloblique:[48,86],
+    abductors:[40,99], adductors:[55,117], quads:[46,124], tibialis:[48,158] },
+  back: { traps:[60,39], reardelt:[34,45], upperback:[60,53], lats:[45,64],
+    triceps:[29,62], lowerback:[60,79], glutes:[50,97], hamstrings:[48,121], calves:[48,150], soleus:[48,166],
+    sidedelt:[84,46] }
+};
+const coverageColors = { met:'#487d44', partial:'#ac741d', missing:'#b34440', paused:'#697579', untargeted:'#396f87' };
+
+async function showCoverage() {
+  const owner = session.user.id;
+  const rows = await rest('rpc/ironlog_muscle_coverage', { method: 'POST', data: {
+    zone_name: Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Jerusalem'
+  } });
+  if (session?.user?.id !== owner) return;
+  const panel = $('#muscle-map');
+  const detail = node('p', 'בחרו קבוצת שרירים להצגת היעד והסטים.');
+  detail.setAttribute('aria-live', 'polite');
+  const figures = node('div', undefined, 'muscle-figures');
+  const svg = (tag, attributes) => {
+    const element = document.createElementNS('http://www.w3.org/2000/svg', tag);
+    for (const [key, value] of Object.entries(attributes)) element.setAttribute(key, value);
+    return element;
+  };
+  for (const [side, positions] of Object.entries(mapPositions)) {
+    const figure = node('section');
+    figure.append(node('h3', side === 'front' ? 'מבט קדמי' : 'מבט אחורי'));
+    const body = svg('svg', { viewBox:'0 0 120 190', 'aria-label':figure.textContent });
+    body.append(svg('path', { fill:'currentColor', opacity:'.17', d:
+      'M60 3a12 12 0 1 1 0 24a12 12 0 0 1 0-24 M53 28H67L68 34L83 37L92 53L101 88L95 101L89 93L79 65L76 83L80 102L76 135L75 153L77 181H65L62 156L61 119H59L58 156L55 181H43L45 153L44 135L40 102L44 83L41 65L31 93L25 101L19 88L28 53L37 37L52 34Z' }));
+    for (const row of rows) {
+      const position = positions[row.muscle_id];
+      if (!position) continue;
+      const target = Number(row.weekly_target);
+      const direct = Number(row.direct_sets);
+      const status = row.status === 'paused' ? 'paused' : target === 0 ? 'untargeted' :
+        direct >= target ? 'met' : direct > 0 ? 'partial' : 'missing';
+      const [x,y] = position;
+      const marker = svg('circle', { cx:x, cy:y, r:'5.5', fill:coverageColors[status],
+        role:'button', tabindex:'0', 'aria-label':row.name_he });
+      const label = svg('title', {});
+      label.textContent = row.name_he;
+      marker.append(label);
+      const select = () => {
+        detail.textContent = row.name_he + ' · ' + phaseStates[row.status] +
+          ' · ' + direct + ' סטים ישירים · ' + row.secondary_sets + ' סטים משניים' +
+          (target > 0 ? ' · יעד ' + target : '');
+      };
+      marker.addEventListener('click', select);
+      marker.addEventListener('keydown', event => {
+        if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); select(); }
+      });
+      body.append(marker);
+    }
+    figure.append(body);
+    figures.append(figure);
+  }
+  panel.replaceChildren(figures, detail, node('p',
+    'ירוק: היעד הושג · כתום: כיסוי חלקי · אדום: טרם בוצע סט ישיר · אפור: מושהה · כחול: אין יעד', 'muted'));
+}
+
+const phaseStates = { active: 'פעיל', priority: 'בעדיפות', paused: 'מושהה' };
+let phaseRequest = 0;
+
+async function showPhaseEditor() {
+  const request = ++phaseRequest;
+  const owner = session.user.id;
+  const panel = $('#phase-settings');
+  panel.replaceChildren(node('p', 'טוען תקופה…'));
+  const [muscles, phases] = await Promise.all([
+    rest('muscles?select=id,name_he,region&order=region,name_he'),
+    rest('training_phases?select=id,name,phase_muscles(muscle_id,status,weekly_target)&active=eq.true&limit=1')
+  ]);
+  if (phaseRequest !== request || session?.user?.id !== owner) return;
+  const [phase] = phases;
+  const form = node('form');
+  const name = node('input');
+  name.required = true;
+  name.maxLength = 100;
+  name.value = phase?.name ?? 'תקופת אימון';
+  const nameLabel = node('label', 'שם התקופה');
+  nameLabel.append(name);
+  form.append(nameLabel);
+  const fields = muscles.map(muscle => {
+    const target = phase?.phase_muscles.find(row => row.muscle_id === muscle.id);
+    const row = node('div', undefined, 'phase-target');
+    const status = node('select');
+    status.setAttribute('aria-label', 'מצב ' + muscle.name_he);
+    for (const [value, label] of Object.entries(phaseStates)) {
+      const option = node('option', label);
+      option.value = value;
+      status.append(option);
+    }
+    status.value = target?.status ?? 'active';
+    const goal = node('input');
+    goal.type = 'number';
+    goal.min = '0';
+    goal.max = '100';
+    goal.step = '1';
+    goal.required = true;
+    goal.value = String(target?.weekly_target ?? 0);
+    goal.setAttribute('aria-label', 'יעד סטים שבועי עבור ' + muscle.name_he);
+    row.append(node('span', muscle.name_he), status, goal);
+    return { muscle, row, status, goal };
+  });
+  const preset = action('בטן ופלג גוף תחתון', () => {
+    name.value = 'בטן ופלג גוף תחתון';
+    for (const { muscle, status } of fields) status.value = muscle.region === 'upper' ? 'paused' : 'active';
+  }, 'subtle');
+  const save = node('button', phase ? 'עדכון תקופה' : 'יצירת תקופה', 'primary');
+  const start = node('button', 'שמירה כתקופה חדשה', 'subtle');
+  form.append(preset, ...fields.map(field => field.row), save);
+  if (phase) form.append(start);
+  form.addEventListener('submit', task(async event => {
+    event.preventDefault();
+    if (session?.user?.id !== owner) return;
+    const today = new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: '2-digit', day: '2-digit' }).format();
+    save.disabled = start.disabled = true;
+    try {
+      await rest('rpc/ironlog_save_phase', { method: 'POST', data: {
+        phase_id: event.submitter === start ? null : phase?.id ?? null,
+        phase_name: name.value.trim(),
+        local_day: today,
+        targets: fields.map(({ muscle, status, goal }) => ({
+          muscle_id: muscle.id, status: status.value, weekly_target: Number(goal.value)
+        }))
+      } });
+      await Promise.all([showPhaseEditor(), showMuscles(), showCoverage()]);
+      message('תקופת האימון נשמרה.');
+    } finally { save.disabled = start.disabled = false; }
+  }));
+  panel.replaceChildren(form);
+}
+
+$('#phase-editor').addEventListener('toggle', task(async () => {
+  if ($('#phase-editor').open && session) await showPhaseEditor();
+}));
+
 async function view(name) {
   message();
   for (const button of document.querySelectorAll('[data-view]')) {
@@ -492,7 +634,7 @@ async function view(name) {
   }
   if (name === 'history') await history();
   if (name === 'catalog') showCatalog();
-  if (name === 'muscles') await showMuscles();
+  if (name === 'muscles') await Promise.all([showMuscles(), showCoverage(), $('#phase-editor').open && showPhaseEditor()]);
 }
 for (const button of document.querySelectorAll('[data-view]')) {
   button.addEventListener('click', task(() => view(button.dataset.view)));
