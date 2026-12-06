@@ -1,7 +1,7 @@
 create or replace function public.ironlog_exercise_history(selected_exercise text, selected_equipment uuid)
 returns table (completed_at timestamptz, sets jsonb)
 language sql stable security invoker set search_path = '' as $$
-select w.completed_at, jsonb_agg(jsonb_build_object('weight', s.weight, 'reps', s.reps) order by e.position, s.position)
+select w.completed_at, jsonb_agg(jsonb_build_object('weight', s.weight, 'reps', s.reps, 'side', s.side) order by e.position, s.position)
 from public.workouts w
 join public.workout_exercises e on e.workout_id = w.id
 join public.workout_sets s on s.workout_exercise_id = e.id
