@@ -113,6 +113,12 @@ function signOut() {
   $('#program-list').replaceChildren();
   $('#progress-summary').replaceChildren();
   $('#progress-trend').replaceChildren();
+  clearPhotoPreviews();
+  $('#body-records').open = false;
+  $('#measurement-form').reset();
+  $('#photo-form').reset();
+  $('#body-measures').replaceChildren();
+  $('#progress-photos').replaceChildren();
   $('#program-editor').open = false;
   $('#catalog-list').replaceChildren();
   $('#search').value = '';
@@ -312,7 +318,7 @@ function renderItems() {
       saveDraft();
     }, 'subtle');
     duplicateItem.disabled = items.length >= 40;
-    controls.append(up, down, duplicateItem);
+    controls.append(up, down, duplicateItem, replaceExercise(item));
     const grip = node('span','↕');
     grip.draggable = true;
     grip.setAttribute('aria-label','גרירה לשינוי סדר תרגילים');
@@ -358,6 +364,20 @@ function renderItems() {
         updateRestTimer();
       }, set.completed ? 'subtle' : 'primary');
       confirm.setAttribute('aria-pressed', String(Boolean(set.completed)));
+      let gesture;
+      heading.addEventListener('touchstart', event => {
+        if (event.touches.length !== 1 || event.target.closest('button')) return;
+        const point = event.touches[0];
+        gesture = [point.clientX, point.clientY];
+      }, {passive:true});
+      heading.addEventListener('touchcancel', () => { gesture = null; });
+      heading.addEventListener('touchend', event => {
+        if (!gesture) return;
+        const [x,y] = gesture;
+        gesture = null;
+        const point = event.changedTouches[0];
+        if (Math.abs(point.clientX - x) >= 56 && Math.abs(point.clientY - y) < 30) confirm.click();
+      }, {passive:true});
       const duplicate = action('שכפול סט', () => {
         item.sets.splice(index + 1, 0, { weight: set.weight, reps: set.reps, planned: true });
         renderItems();
@@ -378,6 +398,42 @@ function renderItems() {
     return panel;
   }));
 }
+function replaceExercise(item) {
+  const details = node('details');
+  details.append(node('summary','החלפת תרגיל'));
+  const primary = new Set(item.exercise.exercise_muscles?.filter(link => link.role === 'primary').map(link => link.muscles?.id));
+  const alternatives = catalog.filter(exercise => exercise.id !== item.exercise.id &&
+    exercise.exercise_muscles?.some(link => link.role === 'primary' && primary.has(link.muscles?.id)));
+  const select = node('select');
+  select.setAttribute('aria-label','תרגיל חלופי');
+  for (const exercise of alternatives) {
+    const option = node('option', exercise.name_he);
+    option.value = exercise.id;
+    select.append(option);
+  }
+  const replace = action('החלפה', () => {
+    if (item.sets.some(set => set.completed)) { message('אפשר להחליף תרגיל לפני אישור סט.', true); return; }
+    const next = alternatives.find(exercise => exercise.id === select.value);
+    if (!next) return;
+    const prior = { ...item };
+    Object.assign(item, { exercise:next, sets:[blankSet(next)], previous:[], equipment:null });
+    renderItems();
+    saveDraft();
+    message('התרגיל הוחלף.');
+    $('#status').append(' ', action('ביטול', () => {
+      if (!items.includes(item) || item.sets.some(set => set.edited || set.completed)) return;
+      Object.assign(item, { equipment:null, previous:[], ...prior });
+      renderItems();
+      saveDraft();
+      message('התרגיל הקודם שוחזר.');
+    }, 'subtle'));
+    void loadPrevious(item, true);
+  }, 'subtle');
+  if (alternatives.length) details.append(select, replace);
+  else details.append(node('p','לא נמצאה חלופה עם אותו שריר עיקרי.'));
+  return details;
+}
+
 function equipmentRange(equipment) {
   if (!equipment) return {};
   const settings = equipment.settings ?? {};
@@ -393,11 +449,12 @@ function equipmentRange(equipment) {
 async function loadPrevious(item, fill) {
   const owner = session.user.id;
   const selected = item.equipment?.id ?? null;
+  const exerciseId = item.exercise.id;
   try {
     const rows = await rest('rpc/ironlog_exercise_history', { method:'POST', data:{
-      selected_exercise:item.exercise.id, selected_equipment:selected
+      selected_exercise:exerciseId, selected_equipment:selected
     } });
-    if (session?.user?.id !== owner || !items.includes(item) || (item.equipment?.id ?? null) !== selected) return;
+    if (session?.user?.id !== owner || !items.includes(item) || item.exercise.id !== exerciseId || (item.equipment?.id ?? null) !== selected) return;
     item.previous = rows;
     if (fill && rows[0] && item.sets.length === 1 && !item.sets.some(set => set.edited || set.planned || set.completed)) {
       const range = { ...sliderRanges.weight, ...weightRanges[item.exercise.id], ...equipmentRange(item.equipment) };
@@ -482,6 +539,17 @@ function equipmentEditor(item) {
     const max = field('משקל מרבי', range.max, true);
     const step = field('מדרגת משקל', range.increment, true);
     const pause = field('מנוחה בשניות', current?.rest_seconds ?? 90, true);
+    const photo = node('input');
+    photo.type = 'file';
+    photo.accept = 'image/jpeg,image/png,image/webp,image/heic,image/heif';
+    photo.setAttribute('capture','environment');
+    photo.setAttribute('aria-label','תמונת מכשיר');
+    if (current?.settings?.photo) {
+      const preview = node('div');
+      preview.append(privatePhotoButton(current.settings.photo, preview));
+      fields.append(preview);
+    }
+    fields.append(photo);
     const save = action(current ? 'עדכון המכשיר' : 'שמירת מכשיר', task(async () => {
       const [low,high,increment,seconds] = [min,max,step,pause].map(input => input.valueAsNumber);
       if (!name.value.trim() || ![low,high,increment,seconds].every(Number.isFinite) ||
@@ -492,7 +560,10 @@ function equipmentEditor(item) {
       }
       save.disabled = true;
       try {
-        const details = { name:name.value.trim(), settings:{ min:low, max:high, seat:seat.value, posture:posture.value },
+        const path = photo.files?.[0] ? await uploadPrivatePhoto(photo.files[0], 'equipment') : current?.settings?.photo;
+        if (session?.user?.id !== owner) return;
+        const details = { name:name.value.trim(), settings:{ min:low, max:high, seat:seat.value, posture:posture.value,
+          ...(path && {photo:path}) },
           weight_step:increment, rest_seconds:seconds };
         const [equipment] = await rest(current ? 'user_equipment?id=eq.' + current.id : 'user_equipment', {
           method:current ? 'PATCH' : 'POST', extra:{Prefer:'return=representation'},
@@ -1010,6 +1081,119 @@ async function progressTrend(refreshEquipment = false) {
     panel.append(node('p', 'אם שמרתם על טכניקה יציבה והמאמץ מתאים, אפשר לשקול מדרגת משקל אחת באימון הבא.', 'muted'));
   }
 }
+
+const photoBucket = '/storage/v1/object/';
+const photoUrls = new Set();
+
+function clearPhotoPreviews() {
+  for (const url of photoUrls) URL.revokeObjectURL(url);
+  photoUrls.clear();
+}
+
+async function photoRequest(path, method = 'GET', file) {
+  const response = await fetch(api + photoBucket + path, { method, cache:'no-store', headers:{
+    apikey:publishableKey, Authorization:'Bearer ' + await token(), ...(file && {'Content-Type':file.type})
+  }, body:file });
+  if (!response.ok) throw new Error('הפעולה בתמונה נכשלה (' + response.status + ').');
+  return response;
+}
+
+async function uploadPrivatePhoto(file, category) {
+  const extensions = { 'image/jpeg':'jpg', 'image/png':'png', 'image/webp':'webp', 'image/heic':'heic', 'image/heif':'heif' };
+  if (!file || !extensions[file.type] || file.size > 6 * 1024 * 1024) {
+    throw new Error('בחרו תמונה מסוג JPEG, PNG, WebP או HEIC בנפח עד 6 מגה־בייט.');
+  }
+  const path = session.user.id + '/' + category + '/' + crypto.randomUUID() + '.' + extensions[file.type];
+  await photoRequest('fitness-private/' + path, 'POST', file);
+  return path;
+}
+
+function privatePhotoButton(path, target) {
+  const owner = session.user.id;
+  const button = action('הצגת תמונה', task(async () => {
+    button.disabled = true;
+    try {
+      const response = await photoRequest('authenticated/fitness-private/' + path);
+      const data = await response.blob();
+      if (session?.user?.id !== owner || !target.isConnected) return;
+      const url = URL.createObjectURL(data);
+      photoUrls.add(url);
+      const image = node('img', undefined, 'private-photo');
+      image.alt = 'תמונה אישית';
+      image.src = url;
+      target.replaceChildren(image);
+    } finally { button.disabled = false; }
+  }), 'subtle');
+  return button;
+}
+
+async function showBodyRecords() {
+  const owner = session.user.id;
+  const [measures, photos] = await Promise.all([
+    rest('body_measurements?select=measured_at,measurements&order=measured_at.desc&limit=50'),
+    rest('progress_photos?select=created_at,object_path&order=created_at.desc&limit=30')
+  ]);
+  if (session?.user?.id !== owner) return;
+  const format = date => new Intl.DateTimeFormat('he-IL', {dateStyle:'medium'}).format(new Date(date));
+  const measuresList = $('#body-measures');
+  measuresList.replaceChildren(...measures.map(record => {
+    const m = record.measurements;
+    const values = [format(record.measured_at)];
+    if (Number.isFinite(m?.weight_kg)) values.push(m.weight_kg + ' ק״ג');
+    if (Number.isFinite(m?.waist_cm)) values.push(m.waist_cm + ' ס״מ מותניים');
+    return node('li',values.join(' · '));
+  }));
+  const photosList = $('#progress-photos');
+  clearPhotoPreviews();
+  photosList.replaceChildren(...photos.map(record => {
+    const row = node('li', format(record.created_at), 'panel');
+    const view = node('div');
+    view.append(privatePhotoButton(record.object_path, view));
+    row.append(view);
+    return row;
+  }));
+}
+
+$('#body-records').addEventListener('toggle', task(async () => {
+  if (session && $('#body-records').open) await showBodyRecords();
+}));
+$('#measurement-form').addEventListener('submit', task(async event => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const data = new FormData(form);
+  const measurements = {};
+  for (const name of ['weight_kg','waist_cm']) {
+    const value = Number(data.get(name));
+    if (value > 0) measurements[name] = value;
+  }
+  if (!Object.keys(measurements).length) { message('הזינו לפחות מדד אחד.', true); return; }
+  const owner = session.user.id;
+  const button = form.querySelector('button');
+  button.disabled = true;
+  try {
+    await rest('body_measurements', { method:'POST', data:{user_id:owner, measurements} });
+    if (session?.user?.id !== owner) return;
+    form.reset();
+    await showBodyRecords();
+    message('המדידה נשמרה.');
+  } finally { button.disabled = false; }
+}));
+$('#photo-form').addEventListener('submit', task(async event => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const owner = session.user.id;
+  const button = form.querySelector('button');
+  button.disabled = true;
+  try {
+    const path = await uploadPrivatePhoto(form.querySelector('input').files[0], 'progress');
+    if (session?.user?.id !== owner) return;
+    await rest('progress_photos', { method:'POST', data:{user_id:owner, object_path:path} });
+    if (session?.user?.id !== owner) return;
+    form.reset();
+    await showBodyRecords();
+    message('התמונה נשמרה באחסון פרטי.');
+  } finally { button.disabled = false; }
+}));
 
 async function showProgress() {
   const exercise = $('#progress-exercise');

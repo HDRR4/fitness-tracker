@@ -6,12 +6,12 @@
   <meta name="theme-color" content="#151917">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="IronLog">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://yacnkhmdnagrrwuyybxt.supabase.co; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://yacnkhmdnagrrwuyybxt.supabase.co; img-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="apple-touch-icon" href="./icon-180.png">
   <link rel="icon" href="./icon-192.png">
-  <link rel="stylesheet" href="./style.css?v=11">
-  <script type="module" src="./app.js?v=11"></script>
+  <link rel="stylesheet" href="./style.css?v=12">
+  <script type="module" src="./app.js?v=12"></script>
   <title>IronLog | יומן אימונים</title>
 </head>
 <body>
@@ -69,6 +69,20 @@
         <label>תרגיל<select id="progress-exercise"></select></label>
         <label>מכשיר<select id="progress-equipment"></select></label>
         <div id="progress-trend" aria-live="polite"></div>
+        <details id="body-records" class="card">
+          <summary>מדדי גוף ותמונות התקדמות</summary>
+          <form id="measurement-form">
+            <label>משקל גוף בק״ג<input name="weight_kg" type="number" inputmode="decimal" min="1" max="1000" step="0.1"></label>
+            <label>היקף מותניים בס״מ<input name="waist_cm" type="number" inputmode="decimal" min="1" max="1000" step="0.1"></label>
+            <button type="submit">שמירת מדידה</button>
+          </form>
+          <ul id="body-measures"></ul>
+          <form id="photo-form">
+            <label>תמונת התקדמות<input type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" capture="environment" required></label>
+            <button type="submit">שמירת תמונה פרטית</button>
+          </form>
+          <ul id="progress-photos"></ul>
+        </details>
       </section>
       <section id="catalog" hidden>
         <h1>קטלוג התרגילים</h1><label>חיפוש<input id="search" type="search"></label><label class="catalog-filter"><input id="catalog-favorites" type="checkbox"> מועדפים בלבד</label><ul id="catalog-list"></ul>

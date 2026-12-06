@@ -28,3 +28,7 @@ input:not([type=range]), textarea, select { font-size: max(16px, 1rem); }
 
 .catalog-filter { display: flex; align-items: center; gap: .5rem; min-height: 44px; }
 .catalog-filter input { width: 1.2rem; min-height: auto; }
+
+.private-photo { display: block; max-width: 100%; max-height: 22rem; object-fit: contain; }
+
+.set > .spread { touch-action: pan-y; }
