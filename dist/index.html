@@ -10,8 +10,8 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="apple-touch-icon" href="./icon-180.png">
   <link rel="icon" href="./icon-192.png">
-  <link rel="stylesheet" href="./style.css?v=10">
-  <script type="module" src="./app.js?v=10"></script>
+  <link rel="stylesheet" href="./style.css?v=11">
+  <script type="module" src="./app.js?v=11"></script>
   <title>IronLog | יומן אימונים</title>
 </head>
 <body>
@@ -30,7 +30,7 @@
       <details class="install"><summary>התקנה באייפון</summary><p>פתחו את IronLog ב־Safari, הקישו על שיתוף ובחרו ״הוספה למסך הבית״.</p></details>
     </section>
     <section id="workspace" hidden>
-      <nav aria-label="תצוגות"><button data-view="log" aria-pressed="true">אימון</button><button data-view="history" aria-pressed="false">היסטוריה</button><button data-view="catalog" aria-pressed="false">תרגילים</button><button data-view="muscles" aria-pressed="false">שרירים</button></nav>
+      <nav aria-label="תצוגות"><button data-view="log" aria-pressed="true">אימון</button><button data-view="history" aria-pressed="false">היסטוריה</button><button data-view="catalog" aria-pressed="false">תרגילים</button><button data-view="muscles" aria-pressed="false">שרירים</button><button data-view="progress" aria-pressed="false">התקדמות</button></nav>
       <section id="log">
         <h1>אימון</h1>
         <p id="rest-timer" hidden></p>
@@ -62,8 +62,16 @@
         <div id="muscle-map" class="panel"></div>
         <div id="muscle-list" aria-live="polite"></div>
       </section>
+      <section id="progress" hidden>
+        <h1>התקדמות</h1>
+        <label>טווח סיכום<select id="progress-range"><option value="week">השבוע</option><option value="month">החודש</option><option value="year">השנה</option></select></label>
+        <div id="progress-summary" aria-live="polite"></div>
+        <label>תרגיל<select id="progress-exercise"></select></label>
+        <label>מכשיר<select id="progress-equipment"></select></label>
+        <div id="progress-trend" aria-live="polite"></div>
+      </section>
       <section id="catalog" hidden>
-        <h1>קטלוג התרגילים</h1><label>חיפוש<input id="search" type="search"></label><ul id="catalog-list"></ul>
+        <h1>קטלוג התרגילים</h1><label>חיפוש<input id="search" type="search"></label><label class="catalog-filter"><input id="catalog-favorites" type="checkbox"> מועדפים בלבד</label><ul id="catalog-list"></ul>
       </section>
     </section>
   </main>

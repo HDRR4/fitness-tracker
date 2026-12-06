@@ -21,3 +21,10 @@ input:not([type=range]), textarea, select { font-size: max(16px, 1rem); }
 .muscle-figures svg { display: block; width: min(36vw, 9rem); height: auto; }
 .muscle-figures circle { cursor: pointer; stroke: var(--surface); stroke-width: .8; }
 .muscle-figures circle:focus { stroke: var(--text); stroke-width: 1.5; }
+
+#progress-summary, #progress-trend { margin-block: 1rem; }
+.progress-bars li { display: grid; grid-template-columns: 5rem minmax(0,1fr) 5rem; gap: .5rem; align-items: center; margin-block: .4rem; }
+.progress-bars meter { width: 100%; }
+
+.catalog-filter { display: flex; align-items: center; gap: .5rem; min-height: 44px; }
+.catalog-filter input { width: 1.2rem; min-height: auto; }

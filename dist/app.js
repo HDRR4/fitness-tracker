@@ -111,8 +111,12 @@ function signOut() {
   $('#history-list').replaceChildren();
   $('#history-summary').replaceChildren();
   $('#program-list').replaceChildren();
+  $('#progress-summary').replaceChildren();
+  $('#progress-trend').replaceChildren();
   $('#program-editor').open = false;
   $('#catalog-list').replaceChildren();
+  $('#search').value = '';
+  $('#catalog-favorites').checked = false;
   $('#muscle-list').replaceChildren();
   $('#phase-editor').open = false;
   $('#phase-settings').replaceChildren();
@@ -131,7 +135,7 @@ async function enter() {
   const owner = session.user.id;
   const key = accountKey('catalog');
   try {
-    const remoteCatalog = await rest('exercises?select=id,name_he,name_en,metric,equipment,cues&order=name_he');
+    const remoteCatalog = await rest('exercises?select=id,name_he,name_en,metric,equipment,cues,exercise_muscles(role,muscles(id,name_he))&order=name_he');
     if (session?.user?.id !== owner) return;
     catalog = remoteCatalog;
     localStorage.setItem(key, JSON.stringify(catalog));
@@ -698,21 +702,57 @@ async function history(more = false) {
 const illustratedExercises = new Set(["abduction","adduction","bicycle","chestpress","crunch","curl","deadbug","declinecrunch","glutepress","hacksquat","hipthrust","lateralraise","legextension","legpress","lyingcurl","neckiso","plank","pulldown","pushdown","rdl","reversecrunch","rotation","row","seatedcalf","seatedcurl","sideplank","standingcalf","standingcurl","tibband","tibraise"]);
 function showCatalog() {
   const query = $('#search').value.trim().toLocaleLowerCase();
-  const matches = catalog.filter(item => (item.name_he+' '+item.name_en).toLocaleLowerCase().includes(query));
-  $('#catalog-list').replaceChildren(...matches.map(item => {
-    const row = node('li', undefined, 'panel');
-    if (illustratedExercises.has(item.id)) {
-      const image = node('img', undefined, 'exercise-pose');
-      image.src = './pose-' + item.id + '.svg';
-      image.alt = 'המחשת התרגיל ' + item.name_he;
-      image.loading = 'lazy';
-      row.append(image);
+  const favoritesKey = accountKey('favorite-exercises');
+  const favorites = new Set(JSON.parse(localStorage.getItem(favoritesKey) || '[]'));
+  const groups = new Map();
+  for (const item of catalog) {
+    if (!(item.name_he + ' ' + item.name_en).toLocaleLowerCase().includes(query)) continue;
+    if ($('#catalog-favorites').checked && !favorites.has(item.id)) continue;
+    const main = item.exercise_muscles?.find(link => link.role === 'primary')?.muscles;
+    const group = main?.name_he ?? 'תרגילים נוספים';
+    if (!groups.has(group)) groups.set(group, []);
+    groups.get(group).push(item);
+  }
+  const list = $('#catalog-list');
+  list.replaceChildren();
+  for (const [group, entries] of [...groups].sort(([a],[b]) => a.localeCompare(b, 'he'))) {
+    const section = node('li');
+    section.dataset.group = group;
+    section.append(node('h2', group));
+    const cards = node('ul');
+    for (const item of entries) {
+      const row = node('li', undefined, 'panel');
+      row.addEventListener('click', () => localStorage.setItem(accountKey('catalog-group'), group));
+      if (illustratedExercises.has(item.id)) {
+        const image = node('img', undefined, 'exercise-pose');
+        image.src = './pose-' + item.id + '.svg';
+        image.alt = 'המחשת התרגיל ' + item.name_he;
+        image.loading = 'lazy';
+        row.append(image);
+      }
+      row.append(node('h3', item.name_he), node('p', item.name_en, 'muted'));
+      for (const [role, label] of [['primary','עיקריים'],['secondary','משניים']]) {
+        const muscles = item.exercise_muscles?.filter(link => link.role === role)
+          .map(link => link.muscles?.name_he).filter(Boolean) ?? [];
+        if (muscles.length) row.append(node('p', label + ' · ' + muscles.join(', '), 'muted'));
+      }
+      if (item.cues) row.append(node('p', item.cues));
+      const favorite = action(favorites.has(item.id) ? 'הסרה מהמועדפים' : 'הוספה למועדפים', () => {
+        if (favorites.has(item.id)) favorites.delete(item.id);
+        else favorites.add(item.id);
+        localStorage.setItem(favoritesKey, JSON.stringify([...favorites]));
+        favorite.textContent = favorites.has(item.id) ? 'הסרה מהמועדפים' : 'הוספה למועדפים';
+        favorite.setAttribute('aria-pressed', String(favorites.has(item.id)));
+        if ($('#catalog-favorites').checked) showCatalog();
+      }, 'subtle');
+      favorite.setAttribute('aria-pressed', String(favorites.has(item.id)));
+      row.append(favorite);
+      cards.append(row);
     }
-    row.append(node('h2', item.name_he), node('p', item.name_en, 'muted'));
-    if (item.cues) row.append(node('p', item.cues));
-    return row;
-  }));
-  if (!matches.length) $('#catalog-list').append(node('li', 'אין תרגילים מתאימים.'));
+    section.append(cards);
+    list.append(section);
+  }
+  if (!groups.size) list.append(node('li', 'אין תרגילים מתאימים.'));
 }
 let muscleRequest = 0;
 async function showMuscles() {
@@ -741,6 +781,7 @@ async function showMuscles() {
       for (const exercise of row.suggestions) {
         choices.append(action(exercise.name_he, task(async () => {
           $('#search').value = exercise.name_he;
+          $('#catalog-favorites').checked = false;
           await view('catalog');
         }), 'subtle'));
       }
@@ -889,6 +930,102 @@ $('#phase-editor').addEventListener('toggle', task(async () => {
   if ($('#phase-editor').open && session) await showPhaseEditor();
 }));
 
+let progressQuery = 0;
+let trendQuery = 0;
+const formatNumber = value => new Intl.NumberFormat('he-IL', { maximumFractionDigits:1 }).format(value);
+
+async function progressSummary() {
+  const request = ++progressQuery;
+  const owner = session.user.id;
+  const mode = $('#progress-range').value || 'week';
+  const start = new Date();
+  start.setHours(0, 0, 0, 0);
+  if (mode === 'week') start.setDate(start.getDate() - start.getDay());
+  if (mode === 'month') start.setDate(1);
+  if (mode === 'year') start.setMonth(0, 1);
+  const panel = $('#progress-summary');
+  panel.textContent = 'טוען סיכום…';
+  let count = 0, sets = 0, volume = 0;
+  for (let offset = 0; ; offset += 100) {
+    const rows = await rest('workouts?select=' + projection + '&completed_at=gte.' +
+      encodeURIComponent(start.toISOString()) + '&order=completed_at.desc,id.desc&limit=100&offset=' + offset);
+    if (session?.user?.id !== owner || request !== progressQuery) return;
+    count += rows.length;
+    volume += rows.reduce((sum, workout) => sum + workoutVolume(workout), 0);
+    sets += rows.reduce((sum, workout) => sum + workout.workout_exercises.reduce((subtotal, item) =>
+      subtotal + item.workout_sets.filter(set => set.completed).length, 0), 0);
+    if (rows.length < 100) break;
+  }
+  panel.textContent = [count + ' אימונים', sets + ' סטים', formatNumber(volume) + ' ק״ג נפח עבודה'].join(' · ');
+}
+
+async function progressTrend(refreshEquipment = false) {
+  const request = ++trendQuery;
+  const owner = session.user.id;
+  const exercise = catalog.find(item => item.id === $('#progress-exercise').value);
+  const panel = $('#progress-trend');
+  if (!exercise) { panel.textContent = 'בחרו תרגיל.'; return; }
+  const select = $('#progress-equipment');
+  panel.textContent = 'טוען ביצועים…';
+  if (refreshEquipment) {
+    const equipment = await rest('user_equipment?select=id,name&order=name&exercise_id=eq.' + encodeURIComponent(exercise.id));
+    if (session?.user?.id !== owner || request !== trendQuery) return;
+    const options = [{ id:'', name:'ברירת מחדל' }, ...equipment];
+    select.replaceChildren(...options.map(item => {
+      const option = node('option', item.name);
+      option.value = item.id;
+      return option;
+    }));
+  }
+  const rows = await rest('rpc/ironlog_exercise_history', { method:'POST', data:{
+    selected_exercise:exercise.id, selected_equipment:select.value || null
+  } });
+  if (session?.user?.id !== owner || request !== trendQuery) return;
+  if (!rows.length) { panel.textContent = 'אין ביצועים שמורים לצירוף הזה.'; return; }
+  const timed = exercise.metric === 'seconds';
+  const best = row => Math.max(...row.sets.map(set => Number(timed ? set.reps : set.weight)));
+  const scores = rows.map(best);
+  const peak = Math.max(...scores);
+  const unit = timed ? ' שניות' : ' ק״ג';
+  const bars = node('ol', undefined, 'progress-bars');
+  for (const row of rows.slice().reverse()) {
+    const line = node('li');
+    const date = new Intl.DateTimeFormat('he-IL', { month:'short', day:'numeric' }).format(new Date(row.completed_at));
+    const meter = node('meter');
+    meter.max = Math.max(1,peak);
+    meter.value = best(row);
+    meter.setAttribute('aria-label', date);
+    line.append(node('span',date), meter, node('span',formatNumber(best(row)) + unit));
+    bars.append(line);
+  }
+  panel.replaceChildren(node('h2', 'שיא ב־' + rows.length + ' האימונים האחרונים · ' + formatNumber(peak) + unit), bars);
+  if (timed) return;
+  const recent = rows[0].sets;
+  const candidates = recent.filter(set => set.weight > 0 && set.reps >= 1 && set.reps <= 10);
+  if (candidates.length) {
+    const estimate = Math.max(...candidates.map(set => Number(set.weight) * (Number(set.reps) === 1 ? 1 : 1 + Number(set.reps) / 30)));
+    panel.append(node('p', 'אומדן חזרה מרבית באימון האחרון · ' + formatNumber(estimate) + ' ק״ג', 'muted'));
+  }
+  if (recent.length && recent.every(set => set.weight > 0 && set.reps >= 12)) {
+    panel.append(node('p', 'אם שמרתם על טכניקה יציבה והמאמץ מתאים, אפשר לשקול מדרגת משקל אחת באימון הבא.', 'muted'));
+  }
+}
+
+async function showProgress() {
+  const exercise = $('#progress-exercise');
+  const prior = exercise.value;
+  exercise.replaceChildren(...catalog.map(item => {
+    const option = node('option', item.name_he);
+    option.value = item.id;
+    return option;
+  }));
+  if (catalog.some(item => item.id === prior)) exercise.value = prior;
+  await Promise.all([progressSummary(), progressTrend(true)]);
+}
+$('#progress-range').addEventListener('change', task(progressSummary));
+$('#progress-exercise').addEventListener('change', task(() => progressTrend(true)));
+$('#progress-equipment').addEventListener('change', task(() => progressTrend()));
+
 async function view(name) {
   message();
   for (const button of document.querySelectorAll('[data-view]')) {
@@ -897,13 +1034,21 @@ async function view(name) {
     $('#' + button.dataset.view).hidden = !active;
   }
   if (name === 'history') await history();
-  if (name === 'catalog') showCatalog();
+  if (name === 'catalog') {
+    showCatalog();
+    const last = localStorage.getItem(accountKey('catalog-group'));
+    if (!$('#search').value && last) {
+      [...$('#catalog-list').children].find(section => section.dataset.group === last)?.scrollIntoView({block:'start'});
+    }
+  }
+  if (name === 'progress') await showProgress();
   if (name === 'muscles') await Promise.all([showMuscles(), showCoverage(), $('#phase-editor').open && showPhaseEditor()]);
 }
 for (const button of document.querySelectorAll('[data-view]')) {
   button.addEventListener('click', task(() => view(button.dataset.view)));
 }
 $('#search').addEventListener('input', showCatalog);
+$('#catalog-favorites').addEventListener('change', showCatalog);
 $('#history-more').addEventListener('click', task(async event => {
   const button = event.currentTarget;
   button.disabled = true;
