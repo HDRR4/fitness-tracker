@@ -27,8 +27,13 @@ begin
     raise exception 'Invalid exercise count' using errcode = '22023';
   end if;
 
-  insert into public.workouts (id, user_id, name, started_at, completed_at, notes)
-  values (workout_id, owner_id, btrim(workout_name), workout_started, now(), nullif(workout_notes, ''))
+  insert into public.workouts (id, user_id, name, started_at, completed_at, notes, phase_id)
+  values (workout_id, owner_id, btrim(workout_name), workout_started, now(), nullif(workout_notes, ''), (
+    select p.id from public.training_phases p
+    where p.user_id = owner_id and p.effective_from <= workout_started
+      and (p.ends_on is null or p.ends_on >= (workout_started at time zone 'Asia/Jerusalem')::date)
+    order by p.effective_from desc, p.id limit 1
+  ))
   on conflict (id) do nothing returning id into saved_id;
 
   if saved_id is null then

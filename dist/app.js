@@ -124,6 +124,7 @@ function signOut() {
   $('#workout-summary').replaceChildren();
   $('#workout-summary').hidden = true;
   $('#program-list').replaceChildren();
+  $('#progress-phase').replaceChildren();
   $('#progress-summary').replaceChildren();
   $('#progress-trend').replaceChildren();
   clearPhotoPreviews();
@@ -1227,7 +1228,7 @@ async function progressSummary() {
   panel.textContent = 'טוען סיכום…';
   let count = 0, sets = 0, volume = 0;
   for (let offset = 0; ; offset += 100) {
-    const rows = await rest('workouts?select=' + projection + '&completed_at=gte.' +
+    const rows = await rest('workouts?select=' + projection + phaseFilter() + '&completed_at=gte.' +
       encodeURIComponent(start.toISOString()) + '&order=completed_at.desc,id.desc&limit=100&offset=' + offset);
     if (session?.user?.id !== owner || request !== progressQuery) return;
     count += rows.length;
@@ -1257,8 +1258,10 @@ async function progressTrend(refreshEquipment = false) {
       return option;
     }));
   }
-  const rows = await rest('rpc/ironlog_exercise_history', { method:'POST', data:{
-    selected_exercise:exercise.id, selected_equipment:select.value || null
+  const phase = $('#progress-phase').value;
+  const rows = await rest(phase ? 'rpc/ironlog_phase_history' : 'rpc/ironlog_exercise_history', { method:'POST', data:{
+    selected_exercise:exercise.id, selected_equipment:select.value || null,
+    ...(phase && { selected_phase:phase === 'none' ? null : phase })
   } });
   if (session?.user?.id !== owner || request !== trendQuery) return;
   if (!rows.length) { panel.textContent = 'אין ביצועים שמורים לצירוף הזה.'; return; }
@@ -1409,7 +1412,24 @@ $('#photo-form').addEventListener('submit', task(async event => {
   } finally { button.disabled = false; }
 }));
 
+function phaseFilter() {
+  const value = $('#progress-phase').value;
+  if (!value) return '';
+  return value === 'none' ? '&phase_id=is.null' : '&phase_id=eq.' + encodeURIComponent(value);
+}
+
 async function showProgress() {
+  const owner = session.user.id;
+  const phases = await rest('training_phases?select=id,name,starts_on&order=starts_on.desc,id');
+  if (session?.user?.id !== owner) return;
+  const filter = $('#progress-phase');
+  const priorPhase = filter.value;
+  filter.replaceChildren(...[{id:'',name:'כל התקופות'}, {id:'none',name:'ללא שיוך'}, ...phases].map(phase => {
+    const option = node('option',phase.name + (phase.starts_on ? ' · ' + phase.starts_on : ''));
+    option.value = phase.id;
+    return option;
+  }));
+  if (priorPhase === 'none' || phases.some(phase => phase.id === priorPhase)) filter.value = priorPhase;
   const exercise = $('#progress-exercise');
   const prior = exercise.value;
   exercise.replaceChildren(...catalog.map(item => {
@@ -1420,6 +1440,7 @@ async function showProgress() {
   if (catalog.some(item => item.id === prior)) exercise.value = prior;
   await Promise.all([progressSummary(), progressTrend(true)]);
 }
+$('#progress-phase').addEventListener('change', task(() => Promise.all([progressSummary(), progressTrend()])));
 $('#progress-range').addEventListener('change', task(progressSummary));
 $('#progress-exercise').addEventListener('change', task(() => progressTrend(true)));
 $('#progress-equipment').addEventListener('change', task(() => progressTrend()));
