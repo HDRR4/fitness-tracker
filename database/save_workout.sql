@@ -12,6 +12,7 @@ declare
   entry record;
   set_entry record;
   exercise_row_id uuid;
+  selected_equipment uuid;
 begin
   if owner_id is null then
     raise exception 'Authentication required' using errcode = '42501';
@@ -47,9 +48,17 @@ begin
       raise exception 'Invalid set count' using errcode = '22023';
     end if;
 
+    selected_equipment := nullif(entry.value->>'equipment_id','')::uuid;
+    if selected_equipment is not null and not exists (
+      select from public.user_equipment as eq where eq.id = selected_equipment
+        and eq.user_id = owner_id and eq.exercise_id = entry.value->>'exercise'
+    ) then
+      raise exception 'Equipment unavailable' using errcode = '42501';
+    end if;
+
     insert into public.workout_exercises
-      (user_id, workout_id, exercise_id, position, muscle_snapshot)
-    select owner_id, saved_id, entry.value->>'exercise', entry.ordinality - 1,
+      (user_id, workout_id, exercise_id, equipment_id, position, muscle_snapshot)
+    select owner_id, saved_id, entry.value->>'exercise', selected_equipment, entry.ordinality - 1,
       coalesce(jsonb_agg(jsonb_build_object('muscle_id', m.muscle_id, 'role', m.role)
                          order by m.muscle_id) filter (where m.muscle_id is not null), '[]'::jsonb)
     from public.exercise_muscles m where m.exercise_id = entry.value->>'exercise'

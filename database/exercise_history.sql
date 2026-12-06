@@ -1,0 +1,15 @@
+create or replace function public.ironlog_exercise_history(selected_exercise text, selected_equipment uuid)
+returns table (completed_at timestamptz, sets jsonb)
+language sql stable security invoker set search_path = '' as $$
+select w.completed_at, jsonb_agg(jsonb_build_object('weight', s.weight, 'reps', s.reps) order by e.position, s.position)
+from public.workouts w
+join public.workout_exercises e on e.workout_id = w.id
+join public.workout_sets s on s.workout_exercise_id = e.id
+where w.user_id = auth.uid() and w.completed_at is not null and s.completed
+  and e.exercise_id = selected_exercise and e.equipment_id is not distinct from selected_equipment
+group by w.id, w.completed_at
+order by w.completed_at desc, w.id desc
+limit 12
+$$;
+revoke all on function public.ironlog_exercise_history(text,uuid) from public, anon;
+grant execute on function public.ironlog_exercise_history(text,uuid) to authenticated;

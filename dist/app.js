@@ -15,6 +15,7 @@ const message = (text = '', error = false) => {
 };
 let session, refreshInFlight, catalog = [], items = [], draftId, startedAt;
 let offset = 0;
+let draggedExercise = null;
 const pageSize = 20;
 const sessionKey = 'ironlog-session';
 
@@ -194,9 +195,11 @@ $('#add-exercise').addEventListener('click', () => {
   const exercise = catalog.find(exercise => exercise.id === $('#exercise').value);
   if (!exercise || items.length >= 40) return;
   startedAt ||= new Date().toISOString();
-  items.push({ exercise, sets: [blankSet(exercise)] });
+  const item = { exercise, sets: [blankSet(exercise)] };
+  items.push(item);
   renderItems();
   saveDraft();
+  void loadPrevious(item, true);
 });
 
 const sliderRanges = {
@@ -207,10 +210,11 @@ const sliderRanges = {
 
 const weightRanges = { legpress: { max: 245, increment: 8 } };
 
-function slider(model, name, kind, exercise) {
+function slider(model, name, kind, item) {
+  const { exercise, equipment } = item;
   const range = sliderRanges[kind];
   const { label, unit, min, max, increment } = kind === 'weight'
-    ? { ...range, ...weightRanges[exercise.id] } : range;
+    ? { ...range, ...weightRanges[exercise.id], ...equipmentRange(equipment) } : range;
   const formatter = new Intl.NumberFormat('he-IL', { maximumFractionDigits: 2 });
   const container = node('div', undefined, 'slider-field');
   const caption = node('label', undefined, 'slider-caption');
@@ -285,6 +289,48 @@ function renderItems() {
     const title = node('div', undefined, 'row spread');
     title.append(node('h2', item.exercise.name_he),
       action('הסרת תרגיל', () => { items.splice(itemIndex, 1); renderItems(); saveDraft(); }, 'subtle'));
+    const move = direction => {
+      const next = itemIndex + direction;
+      if (next < 0 || next >= items.length) return;
+      [items[itemIndex], items[next]] = [items[next], items[itemIndex]];
+      renderItems();
+      saveDraft();
+    };
+    const controls = node('div', undefined, 'row');
+    const up = action('העברה למעלה', () => move(-1), 'subtle');
+    const down = action('העברה למטה', () => move(1), 'subtle');
+    up.disabled = itemIndex === 0;
+    down.disabled = itemIndex === items.length - 1;
+    const duplicateItem = action('שכפול תרגיל', () => {
+      if (items.length >= 40) return;
+      items.splice(itemIndex + 1, 0, { exercise:item.exercise, equipment:item.equipment, sets:item.sets.map(copiedSet) });
+      renderItems();
+      saveDraft();
+    }, 'subtle');
+    duplicateItem.disabled = items.length >= 40;
+    controls.append(up, down, duplicateItem);
+    const grip = node('span','↕');
+    grip.draggable = true;
+    grip.setAttribute('aria-label','גרירה לשינוי סדר תרגילים');
+    grip.addEventListener('dragstart', event => {
+      draggedExercise = item;
+      event.dataTransfer.setData('text/plain', String(itemIndex));
+    });
+    grip.addEventListener('dragend', () => { draggedExercise = null; });
+    panel.addEventListener('dragover', event => { if (draggedExercise) event.preventDefault(); });
+    panel.addEventListener('drop', event => {
+      if (!draggedExercise) return;
+      event.preventDefault();
+      const from = items.indexOf(draggedExercise);
+      draggedExercise = null;
+      if (from < 0 || from === itemIndex) return;
+      const [moved] = items.splice(from, 1);
+      items.splice(itemIndex, 0, moved);
+      renderItems();
+      saveDraft();
+    });
+    title.prepend(grip);
+    const machine = equipmentEditor(item);
     const list = node('div', undefined, 'sets');
     item.sets.forEach((set, index) => {
       const row = node('div', undefined, 'set');
@@ -297,7 +343,7 @@ function renderItems() {
         set.completed = !set.completed;
         const next = item.sets[index + 1];
         if (set.completed) {
-          item.restUntil = Date.now() + 90000;
+          item.restUntil = Date.now() + 1000 * (item.equipment?.rest_seconds ?? 90);
           if (next && !next.edited && !next.planned && !next.completed) {
             next.weight = set.weight;
             next.reps = set.reps;
@@ -314,8 +360,8 @@ function renderItems() {
         saveDraft();
       }, 'subtle');
       duplicate.disabled = item.sets.length >= 30;
-      row.append(heading, slider(set, 'weight', 'weight', item.exercise),
-        slider(set, 'reps', item.exercise.metric === 'seconds' ? 'seconds' : 'reps', item.exercise),
+      row.append(heading, slider(set, 'weight', 'weight', item),
+        slider(set, 'reps', item.exercise.metric === 'seconds' ? 'seconds' : 'reps', item),
         confirm, duplicate);
       list.append(row);
     });
@@ -324,10 +370,145 @@ function renderItems() {
       renderItems();
       saveDraft(); });
     add.disabled = item.sets.length >= 30;
-    panel.append(title, list, add);
+    panel.append(title, controls, machine, comparison(item), list, add);
     return panel;
   }));
 }
+function equipmentRange(equipment) {
+  if (!equipment) return {};
+  const settings = equipment.settings ?? {};
+  const range = {};
+  if (Number.isFinite(settings.min) && Number.isFinite(settings.max) && settings.max > settings.min) {
+    range.min = settings.min;
+    range.max = settings.max;
+  }
+  if (Number(equipment.weight_step) > 0) range.increment = Number(equipment.weight_step);
+  return range;
+}
+
+async function loadPrevious(item, fill) {
+  const owner = session.user.id;
+  const selected = item.equipment?.id ?? null;
+  try {
+    const rows = await rest('rpc/ironlog_exercise_history', { method:'POST', data:{
+      selected_exercise:item.exercise.id, selected_equipment:selected
+    } });
+    if (session?.user?.id !== owner || !items.includes(item) || (item.equipment?.id ?? null) !== selected) return;
+    item.previous = rows;
+    if (fill && rows[0] && item.sets.length === 1 && !item.sets.some(set => set.edited || set.planned || set.completed)) {
+      const range = { ...sliderRanges.weight, ...weightRanges[item.exercise.id], ...equipmentRange(item.equipment) };
+      item.sets = rows[0].sets.slice(0,30).map(set => ({
+        weight:Math.min(range.max, Math.max(range.min, Number(set.weight))), reps:Number(set.reps)
+      }));
+    }
+    renderItems();
+    saveDraft();
+  } catch (error) {
+    if (!(error instanceof TypeError)) console.error('Exercise history could not load', error);
+  }
+}
+
+function comparison(item) {
+  const section = node('div');
+  const previous = item.previous?.[0];
+  if (!previous) return section;
+  const timed = item.exercise.metric === 'seconds';
+  const volume = sets => sets.reduce((sum, set) => sum + (timed ? Number(set.reps) : Number(set.weight) * Number(set.reps)), 0);
+  const unit = timed ? ' שניות' : ' ק״ג';
+  const completed = item.sets.filter(set => set.completed);
+  section.append(node('p', 'אימון קודם · ' + previous.sets.length + ' סטים · ' + volume(previous.sets) + unit, 'muted'));
+  if (completed.length && completed.length === item.sets.length) {
+    const delta = volume(completed) - volume(previous.sets);
+    section.append(node('p', 'שינוי מהאימון הקודם · ' + (delta > 0 ? '+' : '') + delta + unit));
+  }
+  const history = node('details');
+  history.append(node('summary','היסטוריית התרגיל במכשיר'));
+  for (const row of item.previous) {
+    const date = new Intl.DateTimeFormat('he-IL', { dateStyle:'short' }).format(new Date(row.completed_at));
+    history.append(node('p', date + ' · ' + row.sets.map(set =>
+      timed ? set.reps + ' שנ׳' : set.weight + ' × ' + set.reps).join(' · ')));
+  }
+  section.append(history);
+  return section;
+}
+
+function equipmentEditor(item) {
+  const editor = node('details');
+  editor.append(node('summary', item.equipment?.name ?? 'מכשיר והגדרות'));
+  editor.addEventListener('toggle', task(async () => {
+    if (!editor.open || editor.childElementCount > 1) return;
+    const owner = session.user.id;
+    const rows = await rest('user_equipment?select=id,name,settings,weight_step,rest_seconds&order=name&exercise_id=eq.' +
+      encodeURIComponent(item.exercise.id));
+    if (session?.user?.id !== owner || !editor.isConnected) return;
+    const choose = equipment => {
+      if (item.sets.some(set => set.completed || set.edited || set.planned)) {
+        message('אפשר לבחור מכשיר לפני עריכה או אישור סט. למכשיר נוסף, הוסיפו את התרגיל שוב.');
+        return;
+      }
+      item.equipment = equipment;
+      item.previous = [];
+      item.sets = [blankSet(item.exercise)];
+      if (equipment) item.sets[0].weight = equipmentRange(equipment).min ?? 0;
+      renderItems();
+      saveDraft();
+      void loadPrevious(item, true);
+    };
+    editor.append(action('ברירת מחדל', () => choose(null), 'subtle'));
+    for (const equipment of rows) {
+      editor.append(action(equipment.name, () => choose(equipment), 'subtle'));
+    }
+    const current = item.equipment;
+    const range = { ...sliderRanges.weight, ...weightRanges[item.exercise.id], ...equipmentRange(current) };
+    const fields = node('div');
+    const field = (label, value, numeric = false) => {
+      const wrapper = node('label', label);
+      const input = node('input');
+      input.type = numeric ? 'number' : 'text';
+      input.step = numeric ? 'any' : '';
+      input.value = String(value);
+      wrapper.append(input);
+      fields.append(wrapper);
+      return input;
+    };
+    const name = field('שם מכשיר', current?.name ?? '');
+    const seat = field('מיקום מושב', current?.settings?.seat ?? '');
+    const posture = field('מנח גוף', current?.settings?.posture ?? '');
+    const min = field('משקל מזערי', range.min, true);
+    const max = field('משקל מרבי', range.max, true);
+    const step = field('מדרגת משקל', range.increment, true);
+    const pause = field('מנוחה בשניות', current?.rest_seconds ?? 90, true);
+    const save = action(current ? 'עדכון המכשיר' : 'שמירת מכשיר', task(async () => {
+      const [low,high,increment,seconds] = [min,max,step,pause].map(input => input.valueAsNumber);
+      if (!name.value.trim() || ![low,high,increment,seconds].every(Number.isFinite) ||
+          low < 0 || high <= low || high > 1000 || increment < .1 || increment > high - low ||
+          !Number.isInteger(seconds) || seconds < 0 || seconds > 3600) {
+        message('יש להזין שם, טווח ומדרגות משקל תקינים וזמן מנוחה בין 0 ל־3,600 שניות.', true);
+        return;
+      }
+      save.disabled = true;
+      try {
+        const details = { name:name.value.trim(), settings:{ min:low, max:high, seat:seat.value, posture:posture.value },
+          weight_step:increment, rest_seconds:seconds };
+        const [equipment] = await rest(current ? 'user_equipment?id=eq.' + current.id : 'user_equipment', {
+          method:current ? 'PATCH' : 'POST', extra:{Prefer:'return=representation'},
+          data:current ? details : { ...details, user_id:owner, exercise_id:item.exercise.id }
+        });
+        if (session?.user?.id !== owner || !items.includes(item)) return;
+        if (!current) choose(equipment);
+        else {
+          item.equipment = equipment;
+          renderItems();
+          saveDraft();
+        }
+        message('הגדרות המכשיר נשמרו.');
+      } finally { save.disabled = false; }
+    }), 'subtle');
+    editor.append(fields, save);
+  }));
+  return editor;
+}
+
 function updateRestTimer() {
   const until = Math.max(0, ...items.map(item => item.restUntil || 0));
   const seconds = Math.max(0, Math.ceil((until - Date.now()) / 1000));
@@ -373,6 +554,7 @@ $('#workout').addEventListener('submit', task(async event => {
   if (!name) { message('יש להזין שם אימון.', true); return; }
   const completed = items.map(item => ({
     exercise: item.exercise.id,
+    ...(item.equipment && { equipment_id: item.equipment.id }),
     sets: item.sets.filter(set => set.completed).map(({weight, reps}) => ({weight, reps}))
   })).filter(item => item.sets.length);
   if (!completed.length) { message('יש לאשר לפחות סט אחד לפני שמירת האימון.', true); return; }
