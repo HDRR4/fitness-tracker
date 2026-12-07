@@ -168,11 +168,21 @@ async function enter() {
     catalog = JSON.parse(cached);
   }
   const select = $('#exercise');
-  select.replaceChildren(...catalog.map(exercise => {
+  const groups = new Map();
+  for (const exercise of catalog) {
+    const group = exercise.exercise_muscles?.find(link => link.role === 'primary')?.muscles?.name_he ?? 'תרגילים נוספים';
+    if (!groups.has(group)) {
+      const options = node('optgroup');
+      options.label = group;
+      groups.set(group, options);
+    }
     const option = node('option', exercise.name_he);
     option.value = exercise.id;
-    return option;
-  }));
+    groups.get(group).append(option);
+  }
+  select.replaceChildren(...[...groups.values()].sort((a,b) => a.label.localeCompare(b.label, 'he')));
+  const lastExercise = localStorage.getItem(accountKey('last-picked-exercise'));
+  if (catalog.some(exercise => exercise.id === lastExercise)) select.value = lastExercise;
   $('#auth').hidden = true;
   $('#workspace').hidden = false;
   $('#logout').hidden = false;
@@ -221,6 +231,7 @@ $('#add-exercise').addEventListener('click', () => {
   const exercise = catalog.find(exercise => exercise.id === $('#exercise').value);
   if (!exercise || items.length >= 40) return;
   startedAt ||= new Date().toISOString();
+  localStorage.setItem(accountKey('last-picked-exercise'), exercise.id);
   const item = { exercise, sets: [blankSet(exercise)] };
   items.push(item);
   renderItems();
@@ -229,12 +240,12 @@ $('#add-exercise').addEventListener('click', () => {
 });
 
 const sliderRanges = {
-  weight: { label: 'משקל', unit: 'ק״ג', min: 0, max: 150, increment: 0.5 },
+  weight: { label: 'משקל', unit: 'ק״ג', min: 0, max: 150, increment: 8 },
   reps: { label: 'חזרות', unit: 'חזרות', min: 1, max: 30, increment: 1 },
   seconds: { label: 'משך', unit: 'שניות', min: 1, max: 120, increment: 1 }
 };
 
-const weightRanges = { legpress: { max: 245, increment: 8 } };
+const weightRanges = { legpress: { max: 245 } };
 
 function slider(model, name, kind, item) {
   const { exercise, equipment } = item;
@@ -247,7 +258,7 @@ function slider(model, name, kind, item) {
   const input = node('input');
   input.type = 'range';
   input.id = crypto.randomUUID();
-  const intervals = Math.ceil((max - min) / increment);
+  const intervals = Math.floor((max - min) / increment);
   input.min = '0';
   input.max = String(intervals);
   input.step = '1';
@@ -260,13 +271,13 @@ function slider(model, name, kind, item) {
 
   const precise = node('input');
   precise.type = 'number';
-  precise.inputMode = kind === 'weight' && increment < 1 ? 'decimal' : 'numeric';
+  precise.inputMode = kind === 'weight' ? 'decimal' : 'numeric';
   precise.min = String(min);
   precise.max = String(max);
   precise.step = String(kind === 'weight' ? Math.min(1, increment) : 1);
   precise.setAttribute('aria-label', label + ' מדויק');
   const valueAt = index => Math.min(max, min + index * increment);
-  const indexAt = current => current === max ? intervals : Math.round((current - min) / increment);
+  const indexAt = current => Math.min(intervals, Math.round((current - min) / increment));
 
   function display(next, edited = true) {
     if (edited) {
@@ -283,10 +294,17 @@ function slider(model, name, kind, item) {
     increase.disabled = current >= max;
   }
 
-  const decrease = action('−', () => display(valueAt(Math.max(0, Math.ceil((model[name] - min) / increment) - 1))), 'slider-step');
-  const increase = action('+', () => display(valueAt(Math.floor((model[name] - min) / increment) + 1)), 'slider-step');
+  const decrease = action('−', () => display(Number(model[name]) - 1), 'slider-step');
+  const increase = action('+', () => display(Number(model[name]) + 1), 'slider-step');
   decrease.setAttribute('aria-label', 'הפחתת ' + label);
   increase.setAttribute('aria-label', 'הגדלת ' + label);
+  if (kind === 'weight') {
+    decrease.textContent = '−1';
+    increase.textContent = '+1';
+    decrease.setAttribute('aria-label', 'הפחתת משקל בקילוגרם אחד');
+    increase.setAttribute('aria-label', 'הגדלת משקל בקילוגרם אחד');
+    caption.firstChild.textContent = 'משקל · מדרגות 8 ק״ג';
+  }
   input.addEventListener('input', () => display(valueAt(Number(input.value))));
   precise.addEventListener('change', () => {
     const step = Number(precise.step);
@@ -300,6 +318,37 @@ function slider(model, name, kind, item) {
   const exact = node('details');
   exact.append(node('summary', 'הזנה מדויקת'), precise);
   container.append(caption, controls, exact);
+  if (kind === 'weight') {
+    const choices = node('details');
+    choices.append(node('summary', 'אפשרויות משקל'));
+    const recent = new Set();
+    for (const row of item.previous ?? []) {
+      for (const set of row.sets) {
+        const weight = Number(set.weight);
+        if (weight >= min && weight <= max && recent.size < 5) recent.add(weight);
+      }
+    }
+    if (recent.size) {
+      choices.append(node('p', 'משקלים אחרונים במכשיר'));
+      const buttons = node('div', undefined, 'row');
+      for (const weight of recent) {
+        buttons.append(action(formatter.format(weight) + ' ק״ג', () => display(weight), 'subtle'));
+      }
+      choices.append(buttons);
+    }
+    const targets = item.sets.filter(set => !set.completed && set !== model);
+    if (targets.length) {
+      choices.append(action('החלת המשקל על שאר הסטים שטרם אושרו', () => {
+        for (const set of targets) {
+          set.weight = model.weight;
+          set.edited = true;
+        }
+        saveDraft();
+        renderItems();
+      }, 'subtle'));
+    }
+    if (recent.size || targets.length) container.append(choices);
+  }
   display(model[name], false);
   return container;
 }
@@ -498,7 +547,6 @@ function equipmentRange(equipment) {
     range.min = settings.min;
     range.max = settings.max;
   }
-  if (Number(equipment.weight_step) > 0) range.increment = Number(equipment.weight_step);
   return range;
 }
 
@@ -530,13 +578,25 @@ function comparison(item) {
   const previous = item.previous?.[0];
   if (!previous) return section;
   const timed = item.exercise.metric === 'seconds';
-  const volume = sets => sets.reduce((sum, set) => sum + (timed ? Number(set.reps) : Number(set.weight) * Number(set.reps)), 0);
-  const unit = timed ? ' שניות' : ' ק״ג';
   const completed = item.sets.filter(set => set.completed);
-  section.append(node('p', 'אימון קודם · ' + previous.sets.length + ' סטים · ' + volume(previous.sets) + unit, 'muted'));
+  const reps = sets => sets.reduce((sum,set) => sum + Number(set.reps), 0);
+  const maxWeight = sets => Math.max(0,...sets.map(set => Number(set.weight)));
+  const unweighted = !timed && !maxWeight(previous.sets) && !maxWeight(completed);
+  const volume = sets => timed || unweighted ? reps(sets) :
+    sets.reduce((sum,set) => sum + Number(set.weight) * Number(set.reps), 0);
+  const unit = timed ? ' שניות' : unweighted ? ' חזרות' : ' ק״ג';
+  const date = new Intl.DateTimeFormat('he-IL',{dateStyle:'short'}).format(new Date(previous.completed_at));
+  section.append(node('p', 'אימון קודם · ' + date + ' · ' + previous.sets.length + ' סטים · ' + volume(previous.sets) + unit, 'muted'));
   if (completed.length && completed.length === item.sets.length) {
-    const delta = volume(completed) - volume(previous.sets);
-    section.append(node('p', 'שינוי מהאימון הקודם · ' + (delta > 0 ? '+' : '') + delta + unit));
+    const signed = number => new Intl.NumberFormat('he-IL',{signDisplay:'exceptZero',maximumFractionDigits:1}).format(number);
+    const before = volume(previous.sets);
+    const delta = volume(completed) - before;
+    section.append(node('p', 'שינוי מהאימון הקודם · ' + signed(delta) + unit +
+      (before ? ' (' + signed(100 * delta / before) + '%)' : '')));
+    const changes = ['סטים ' + signed(completed.length - previous.sets.length)];
+    if (!timed && !unweighted) changes.push('משקל מרבי ' + signed(maxWeight(completed) - maxWeight(previous.sets)) + ' ק״ג',
+      'חזרות ' + signed(reps(completed) - reps(previous.sets)));
+    section.append(node('p',changes.join(' · '),'muted'));
   }
   const history = node('details');
   history.append(node('summary','היסטוריית התרגיל במכשיר'));
@@ -593,7 +653,7 @@ function equipmentEditor(item) {
     const posture = field('מנח גוף', current?.settings?.posture ?? '');
     const min = field('משקל מזערי', range.min, true);
     const max = field('משקל מרבי', range.max, true);
-    const step = field('מדרגת משקל', range.increment, true);
+    const step = field('מדרגת המשקל הפיזית של המכשיר', current?.weight_step ?? Math.min(8, range.max-range.min), true);
     const pause = field('מנוחה בשניות', current?.rest_seconds ?? 90, true);
     const photo = node('input');
     photo.type = 'file';
@@ -979,12 +1039,27 @@ async function showMuscles() {
   if (!rows.length) list.append(node('p', 'אין כרגע שרירים להצגה. לאחר שמירת אימון יופיעו כאן השרירים שעבדו בו, או השרירים שהוגדרו בתקופת האימון הפעילה.', 'muted'));
 }
 const mapPositions = {
-  front: { neck:[60,29], frontdelt:[34,43], chest:[52,49], biceps:[28,61], forearms:[24,83],
-    abs:[60,71], core:[60,85], externaloblique:[44,74], internaloblique:[48,86],
-    abductors:[40,99], adductors:[55,117], quads:[46,124], tibialis:[48,158] },
-  back: { traps:[60,39], reardelt:[34,45], upperback:[60,53], lats:[45,64],
-    triceps:[29,62], lowerback:[60,79], glutes:[50,97], hamstrings:[48,121], calves:[48,150], soleus:[48,166],
-    sidedelt:[84,46] }
+  front: [ 'neck', 'frontdelt', 'chest', 'biceps', 'forearms',
+    'abs', 'core', 'externaloblique', 'internaloblique',
+    'abductors', 'adductors', 'quads', 'tibialis' ],
+  back: [ 'traps', 'reardelt', 'upperback', 'lats',
+    'triceps', 'lowerback', 'glutes', 'hamstrings', 'calves', 'soleus',
+    'sidedelt' ]
+};
+// Left-side outlines in the body's coordinate system; paired regions are mirrored.
+const regionShapes = {
+  neck:'M54 27L59 33L58 38L53 34Z', frontdelt:'M38 38Q30 41 29 53Q37 52 42 41Z',
+  chest:'M42 41Q49 38 59 44V55Q49 58 39 50Z', biceps:'M31 54Q38 50 38 56L32 70Q24 73 27 65Z',
+  forearms:'M26 72L32 71L26 92L22 96L21 88Z', abs:'M53 58L59 57V80L54 84Q51 70 53 58Z',
+  core:'M55 86L59 82V94L54 91Z', externaloblique:'M41 54L50 58L51 76L44 71Z',
+  internaloblique:'M44 74L51 79L53 91L44 86Z', abductors:'M44 90L50 95L43 110L41 104Z',
+  adductors:'M53 97L59 102L53 128L50 118Z', quads:'M48 99Q51 108 50 120L48 135Q43 133 43 122L44 111Z',
+  tibialis:'M47 141L52 139L50 167L46 175Z', traps:'M54 30L59 34V52L42 40Z',
+  reardelt:'M37 39L42 43L37 51L30 53Q30 44 37 39Z', sidedelt:'M32 39L36 37L29 53L26 53Z',
+  upperback:'M42 44L58 55L54 62L43 55Z', lats:'M40 54L54 64L57 75L45 69Z',
+  triceps:'M30 54L37 53Q37 64 31 71L26 70Z', lowerback:'M46 71L58 77L59 90L45 85Z',
+  glutes:'M43 89Q49 86 59 93V104Q49 110 42 103Z', hamstrings:'M43 107Q50 112 57 106L52 132L47 137Q44 128 43 107Z',
+  calves:'M47 139L53 137Q57 150 51 160L45 157Q42 150 47 139Z', soleus:'M45 159L51 162L49 174L46 178Z'
 };
 const muscleAnatomy = {
   neck: 'Sternocleidomastoid, scalenes, deep neck flexors and extensors',
@@ -1076,8 +1151,8 @@ function renderCoverage(rows, lastDirect) {
       'M60 3a12 12 0 1 1 0 24a12 12 0 0 1 0-24 M53 28H67L68 34L83 37L92 53L101 88L95 101L89 93L79 65L76 83L80 102L76 135L75 153L77 181H65L62 156L61 119H59L58 156L55 181H43L45 153L44 135L40 102L44 83L41 65L31 93L25 101L19 88L28 53L37 37L52 34Z' }));
     body.append(svg('path', { d:bodyContours[side], fill:'none', stroke:'currentColor', 'stroke-opacity':'.28' }));
     for (const row of rows) {
-      const position = positions[row.muscle_id];
-      if (!position) continue;
+      if (!positions.includes(row.muscle_id)) continue;
+      const region = regionShapes[row.muscle_id];
       const target = Number(row.weekly_target);
       const direct = Number(row.direct_sets);
       let status = target === 0 ? 'untargeted' : direct >= target ? 'met' : direct > 0 ? 'partial' : 'missing';
@@ -1089,13 +1164,15 @@ function renderCoverage(rows, lastDirect) {
         status = hours === null ? 'untargeted' : hours >= 48 ? 'met' : hours >= 24 ? 'partial' : 'missing';
       }
       if (row.status === 'paused') status = 'paused';
-      const [x,y] = position;
-      const marker = svg('circle', { cx:x, cy:y, r:'5.5', fill:coverageColors[status],
-        role:'button', tabindex:'0', 'aria-label':row.name_he });
+      const marker = svg('g', {fill:coverageColors[status], role:'button', tabindex:'0',
+        'aria-label':row.name_he, 'aria-pressed':'false'});
+      marker.append(svg('path',{d:region}), svg('path',{d:region, transform:'translate(120 0) scale(-1 1)'}));
       const label = svg('title', {});
       label.textContent = row.name_he;
       marker.append(label);
       const select = () => {
+        for (const other of figures.querySelectorAll('[aria-pressed="true"]')) other.setAttribute('aria-pressed','false');
+        marker.setAttribute('aria-pressed','true');
         detail.textContent = row.name_he + ' · ' + phaseStates[row.status] +
           ' · ' + direct + ' סטים ישירים · ' + row.secondary_sets + ' סטים משניים' +
           (target > 0 ? ' · יעד ' + target : '');
@@ -1587,4 +1664,4 @@ try {
 } catch {
   message('לא ניתן לטעון את החשבון. אפשר להיכנס שוב.', true);
 }
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js', {updateViaCache:'none'}).catch(() => {});

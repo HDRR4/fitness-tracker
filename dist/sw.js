@@ -1,5 +1,5 @@
-const cacheName = 'ironlog-shell-v18';
-const shell = ['./', './index.html', './app.js?v=18', './config.js', './style.css?v=18',
+const cacheName = 'ironlog-shell-v19';
+const shell = ['./', './index.html', './app.js?v=19', './config.js', './style.css?v=19',
   './manifest.webmanifest', './icon-180.png', './icon-192.png', './icon-512.png',
   './pose-obliquecrunch.svg', './pose-pronehipextension.svg', './pose-sidelyinglegcircles.svg', './pose-abduction.svg', './pose-adduction.svg', './pose-bicycle.svg', './pose-chestpress.svg', './pose-crunch.svg', './pose-curl.svg', './pose-deadbug.svg', './pose-declinecrunch.svg', './pose-glutepress.svg', './pose-hacksquat.svg', './pose-hipthrust.svg', './pose-lateralraise.svg', './pose-legextension.svg', './pose-legpress.svg', './pose-lyingcurl.svg', './pose-neckiso.svg', './pose-plank.svg', './pose-pulldown.svg', './pose-pushdown.svg', './pose-rdl.svg', './pose-reversecrunch.svg', './pose-rotation.svg', './pose-row.svg', './pose-seatedcalf.svg', './pose-seatedcurl.svg', './pose-sideplank.svg', './pose-standingcalf.svg', './pose-standingcurl.svg', './pose-tibband.svg', './pose-tibraise.svg'];
 self.addEventListener('install', event => {
@@ -14,7 +14,7 @@ self.addEventListener('fetch', event => {
   const request = event.request;
   if (request.method !== 'GET' || new URL(request.url).origin !== self.location.origin) return;
   if (request.mode === 'navigate') {
-    event.respondWith(fetch(request).catch(() => caches.match('./index.html')));
+    event.respondWith(fetch(request, {cache:'no-cache'}).catch(() => caches.match('./index.html')));
     return;
   }
   const expected = shell.some(path => new URL(path, self.registration.scope).href === request.url);

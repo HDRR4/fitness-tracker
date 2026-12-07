@@ -18,9 +18,9 @@ input:not([type=range]), textarea, select { font-size: max(16px, 1rem); }
 .phase-target select, .phase-target input { padding-inline: .4rem; }
 
 .muscle-figures { display: flex; gap: .5rem; text-align: center; justify-content: center; }
-.muscle-figures svg { display: block; width: min(36vw, 9rem); height: auto; }
-.muscle-figures circle { cursor: pointer; stroke: var(--surface); stroke-width: .8; }
-.muscle-figures circle:focus { stroke: var(--text); stroke-width: 1.5; }
+.muscle-figures svg { display: block; width: min(37vw, 12rem); height: auto; }
+.muscle-figures g[role=button] { cursor: pointer; stroke: var(--surface); stroke-width: .8; }
+.muscle-figures g[aria-pressed=true], .muscle-figures g:focus-visible { stroke: var(--text); stroke-width: 1.5; }
 
 #progress-summary, #progress-trend { margin-block: 1rem; }
 .progress-bars li { display: grid; grid-template-columns: 5rem minmax(0,1fr) 5rem; gap: .5rem; align-items: center; margin-block: .4rem; }
@@ -50,3 +50,8 @@ nav button[aria-pressed=true] { background:light-dark(#dcebd5,#33442b); }
 #status[data-error=true] { color:light-dark(#8b2118,#ffb7aa); }
 
 .muscle-anatomy { text-align: start; color: var(--muted); }
+
+/* Suppress double-tap zoom on controls while keeping intentional pinch zoom. */
+button, select, label, input, textarea, summary, [role=button] { touch-action: manipulation; }
+.set input:not([type=range]), select, textarea { font-size: max(16px, 1rem); }
+.slider-controls { grid-template-columns: minmax(48px,auto) minmax(0,1fr) minmax(48px,auto); }
