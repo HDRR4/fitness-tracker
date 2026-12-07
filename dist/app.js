@@ -1,4 +1,4 @@
-import { groupExercises, workoutTitle } from './workout-title.mjs?v=22';
+import { groupExercises, workoutTitle } from './workout-title.mjs?v=23';
 import { api, publishableKey } from './config.js';
 
 const $ = selector => document.querySelector(selector);
@@ -1091,22 +1091,28 @@ async function showMuscles() {
   const owner = session?.user?.id;
   const list = $('#muscle-list');
   list.replaceChildren(node('p', 'טוען שרירים…'));
-  let rows;
+  let rows, latest;
   try {
-    rows = await rest('rpc/ironlog_muscle_week', { method: 'POST', data: {
-      zone_name: Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Jerusalem'
-    } });
+    [rows, latest] = await Promise.all([
+      rest('rpc/ironlog_weekly_exercise_counts', {method:'POST', data:{
+        zone_name:Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Jerusalem'
+      }}),
+      rest('rpc/ironlog_muscle_last_worked', {method:'POST', data:{}})
+    ]);
   } catch (error) {
     if (request === muscleRequest) list.replaceChildren();
     throw error;
   }
-  if (request !== muscleRequest || !session || session.user?.id !== owner) return;
-  list.replaceChildren(...rows.map(row => {
+  if (request !== muscleRequest || session?.user?.id !== owner) return;
+  renderCoverage(rows, new Map(latest.map(row => [row.muscle_id,row.last_direct])));
+  list.replaceChildren(...rows.filter(row => row.status !== 'paused' || Number(row.exercise_count)>0).map(row => {
     const card = node('article', undefined, 'panel');
-    const count = Number(row.workouts_this_week);
-    card.append(node('h2', row.name_he),
-      node('p', count === 1 ? 'אימון אחד השבוע' : count + ' אימונים השבוע', 'muscle-count'));
-    const suggestions=row.suggestions.filter(e=>!isRestricted(catalog.find(c=>c.id===e.id) || {}));
+    card.append(node('h2', row.name_he), node('p', weeklyFrequency(row.exercise_count), 'muscle-count'));
+    const suggestions = catalog.filter(item => !isRestricted(item) && item.exercise_muscles?.some(link =>
+      link.muscles?.id === row.muscle_id)).sort((a,b) => {
+        const primary = item => item.exercise_muscles.some(link=>link.muscles?.id===row.muscle_id && link.role==='primary');
+        return Number(primary(b))-Number(primary(a));
+      }).slice(0,4);
     if (suggestions.length) {
       card.append(node('strong', 'תרגילים מומלצים'));
       const choices = node('div', undefined, 'muscle-choices');
@@ -1179,24 +1185,14 @@ const bodyContours = {
 };
 const coverageColors = { met:'#487d44', partial:'#ac741d', missing:'#b34440', paused:'#697579', untargeted:'#396f87' };
 
-async function showCoverage() {
-  const owner = session.user.id;
-  const [rows, latest, load] = await Promise.all([
-    rest('rpc/ironlog_muscle_coverage', { method:'POST', data:{
-      zone_name:Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Jerusalem'
-    } }),
-    rest('rpc/ironlog_muscle_last_worked', { method:'POST', data:{} }),
-    rest('rpc/ironlog_recent_load',{method:'POST',data:{}})
-  ]);
-  const lastDirect = new Map(latest.map(row => [row.muscle_id,row.last_direct]));
-  if (session?.user?.id !== owner) return;
-  const loads=new Map(load.map(r=>[r.muscle_id,Number(r.weighted_sets)]));
-  renderCoverage(rows, lastDirect, loads);
+function weeklyFrequency(value) {
+  const count = Number(value);
+  return count === 1 ? 'ביצוע אחד השבוע' : count + ' ביצועים השבוע';
 }
 
-function renderCoverage(rows, lastDirect, loads) {
+function renderCoverage(rows, lastDirect) {
   const panel = $('#muscle-map');
-  const detail = node('div', 'בחרו קבוצת שרירים להצגת היעד והסטים.');
+  const detail = node('div', 'בחרו שריר להצגת מספר הביצועים השבוע.');
   detail.setAttribute('aria-live', 'polite');
   const figures = node('div', undefined, 'muscle-figures');
   const svg = (tag, attributes) => {
@@ -1215,10 +1211,8 @@ function renderCoverage(rows, lastDirect, loads) {
     for (const row of rows) {
       if (!positions.includes(row.muscle_id)) continue;
       const region = regionShapes[row.muscle_id];
-      const target = Number(row.weekly_target);
-      const direct = Number(row.direct_sets);
-      const recent = loads.get(row.muscle_id);
-      let status = recent === undefined ? 'untargeted' : recent >= 4 ? 'missing' : recent >= 1 ? 'partial' : 'met';
+      const count = Number(row.exercise_count);
+      let status = count === 0 ? 'untargeted' : count === 1 ? 'met' : count < 4 ? 'partial' : 'missing';
       if (row.status === 'paused') status = 'paused';
       const name = row.muscle_id === 'forearms' ? 'אמה' : row.name_he;
       const marker = svg('g', {fill:coverageColors[status], role:'button', tabindex:'0',
@@ -1227,19 +1221,10 @@ function renderCoverage(rows, lastDirect, loads) {
       const label = svg('title', {});
       label.textContent = name;
       marker.append(label);
-      if (row.muscle_id === 'forearms' && side === 'front') {
-        const pointer = svg('path',{d:'M25 80L14 84H4',fill:'none',stroke:'currentColor','stroke-width':'.9'});
-        const caption = svg('text',{x:10,y:81,'text-anchor':'middle','font-size':8,fill:'currentColor',stroke:'none'});
-        caption.textContent = 'אמה';
-        marker.append(pointer,caption);
-      }
       const select = () => {
         for (const other of figures.querySelectorAll('[aria-pressed="true"]')) other.setAttribute('aria-pressed','false');
         marker.setAttribute('aria-pressed','true');
-        detail.textContent = name + ' · ' + phaseStates[row.status] +
-          ' · ' + direct + ' סטים ישירים · ' + row.secondary_sets + ' סטים משניים' +
-          (target > 0 ? ' · יעד ' + target : '');
-        detail.append(node('p','סטים משוקללים בשבוע האחרון · '+formatNumber(loads.get(row.muscle_id) || 0)));
+        detail.textContent = name + ' · ' + phaseStates[row.status] + ' · ' + weeklyFrequency(count);
         const anatomy = node('p',muscleAnatomy[row.muscle_id], 'muscle-anatomy');
         anatomy.lang = 'en';
         anatomy.dir = 'ltr';
@@ -1290,8 +1275,7 @@ function renderCoverage(rows, lastDirect, loads) {
     figure.append(body);
     figures.append(figure);
   }
-  panel.replaceChildren(figures, detail, node('p',
-    'עומס בשבעת הימים האחרונים · אדום גבוה, כתום בינוני, ירוק נמוך, כחול ללא נתונים ואפור לשריר מושהה.', 'muted'));
+  panel.replaceChildren(figures, detail);
 }
 
 const phaseStates = { active: 'פעיל', priority: 'בעדיפות', paused: 'מושהה' };
@@ -1377,7 +1361,7 @@ async function showPhaseEditor() {
           muscle_id: muscle.id, status: status.value, weekly_target: Number(goal.value)
         }))
       } });
-      await Promise.all([showPhaseEditor(), showMuscles(), showCoverage()]);
+      await Promise.all([showPhaseEditor(), showMuscles()]);
       message('תקופת האימון נשמרה.');
     } finally { save.disabled = start.disabled = false; }
   }));
@@ -1686,7 +1670,7 @@ async function view(name) {
     }
   }
   if (name === 'progress') await showProgress();
-  if (name === 'muscles') await Promise.all([showMuscles(), showCoverage(), $('#phase-editor').open && showPhaseEditor()]);
+  if (name === 'muscles') await Promise.all([showMuscles(), $('#phase-editor').open && showPhaseEditor()]);
 }
 for (const button of document.querySelectorAll('[data-view]')) {
   button.addEventListener('click', task(() => view(button.dataset.view)));
