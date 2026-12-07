@@ -1,4 +1,4 @@
-import { groupExercises, workoutTitle } from './workout-title.mjs?v=21';
+import { groupExercises, workoutTitle } from './workout-title.mjs?v=22';
 import { api, publishableKey } from './config.js';
 
 const $ = selector => document.querySelector(selector);
@@ -1128,7 +1128,7 @@ const mapPositions = {
   front: [ 'neck', 'frontdelt', 'chest', 'biceps', 'forearms',
     'abs', 'core', 'externaloblique', 'internaloblique',
     'abductors', 'adductors', 'quads', 'tibialis' ],
-  back: [ 'traps', 'reardelt', 'upperback', 'lats',
+  back: [ 'forearms', 'traps', 'reardelt', 'upperback', 'lats',
     'triceps', 'lowerback', 'glutes', 'hamstrings', 'calves', 'soleus',
     'sidedelt' ]
 };
@@ -1194,34 +1194,7 @@ async function showCoverage() {
   renderCoverage(rows, lastDirect, loads);
 }
 
-let mapMode = 'weekly';
-const coverageLegends = {
-  weekly:'ירוק: היעד הושג · כתום: כיסוי חלקי · אדום: טרם בוצע סט ישיר · אפור: מושהה · כחול: אין יעד',
-  live:'ירוק: סט ישיר אושר · כתום: סט משני אושר · כחול: טרם סומן · אפור: מושהה',
-  recovery:'עומס משוער בשבעת הימים האחרונים · אדום גבוה, כתום בינוני, ירוק נמוך. סט משני נספר כחצי והמשקל בחישוב יורד בחצי בכל יממה. זהו מדד עומס לצורכי השוואה בלבד.'
-};
 function renderCoverage(rows, lastDirect, loads) {
-  const worked = new Map();
-  for (const item of items) {
-    if (!item.sets.some(set => set.completed)) continue;
-    for (const link of item.exercise.exercise_muscles ?? []) {
-      const id = link.muscles?.id;
-      if (id && worked.get(id) !== 'primary') worked.set(id,link.role);
-    }
-  }
-  const mode = node('select');
-  mode.setAttribute('aria-label','תצוגת מפת השרירים');
-  for (const [value,label] of Object.entries({weekly:'כיסוי שבועי',live:'אימון נוכחי',recovery:'אומדן התאוששות'})) {
-    const option = node('option',label);
-    option.value = value;
-    if (value === mapMode) option.selected = true;
-    mode.append(option);
-  }
-  mode.addEventListener('change', () => {
-    mapMode = mode.value;
-    renderCoverage(rows,lastDirect,loads);
-    $('#muscle-map select').focus();
-  });
   const panel = $('#muscle-map');
   const detail = node('div', 'בחרו קבוצת שרירים להצגת היעד והסטים.');
   detail.setAttribute('aria-live', 'polite');
@@ -1244,32 +1217,34 @@ function renderCoverage(rows, lastDirect, loads) {
       const region = regionShapes[row.muscle_id];
       const target = Number(row.weekly_target);
       const direct = Number(row.direct_sets);
-      let status = target === 0 ? 'untargeted' : direct >= target ? 'met' : direct > 0 ? 'partial' : 'missing';
-      if (mapMode === 'live') status = worked.get(row.muscle_id) === 'primary' ? 'met' :
-        worked.has(row.muscle_id) ? 'partial' : 'untargeted';
-      if (mapMode === 'recovery') {
-        const recent=loads.get(row.muscle_id);
-        status=recent===undefined ? 'untargeted' : recent>=4 ? 'missing' : recent>=1 ? 'partial' : 'met';
-      }
+      const recent = loads.get(row.muscle_id);
+      let status = recent === undefined ? 'untargeted' : recent >= 4 ? 'missing' : recent >= 1 ? 'partial' : 'met';
       if (row.status === 'paused') status = 'paused';
+      const name = row.muscle_id === 'forearms' ? 'אמה' : row.name_he;
       const marker = svg('g', {fill:coverageColors[status], role:'button', tabindex:'0',
-        'aria-label':row.name_he, 'aria-pressed':'false'});
+        'aria-label':name, 'aria-pressed':'false'});
       marker.append(svg('path',{d:region}), svg('path',{d:region, transform:'translate(120 0) scale(-1 1)'}));
       const label = svg('title', {});
-      label.textContent = row.name_he;
+      label.textContent = name;
       marker.append(label);
+      if (row.muscle_id === 'forearms' && side === 'front') {
+        const pointer = svg('path',{d:'M25 80L14 84H4',fill:'none',stroke:'currentColor','stroke-width':'.9'});
+        const caption = svg('text',{x:10,y:81,'text-anchor':'middle','font-size':8,fill:'currentColor',stroke:'none'});
+        caption.textContent = 'אמה';
+        marker.append(pointer,caption);
+      }
       const select = () => {
         for (const other of figures.querySelectorAll('[aria-pressed="true"]')) other.setAttribute('aria-pressed','false');
         marker.setAttribute('aria-pressed','true');
-        detail.textContent = row.name_he + ' · ' + phaseStates[row.status] +
+        detail.textContent = name + ' · ' + phaseStates[row.status] +
           ' · ' + direct + ' סטים ישירים · ' + row.secondary_sets + ' סטים משניים' +
           (target > 0 ? ' · יעד ' + target : '');
-        if (mapMode==='recovery') detail.append(node('p','סטים משוקללים בשבוע האחרון · '+formatNumber(loads.get(row.muscle_id) || 0)));
+        detail.append(node('p','סטים משוקללים בשבוע האחרון · '+formatNumber(loads.get(row.muscle_id) || 0)));
         const anatomy = node('p',muscleAnatomy[row.muscle_id], 'muscle-anatomy');
         anatomy.lang = 'en';
         anatomy.dir = 'ltr';
         detail.append(anatomy);
-        const closeup=svg('svg',{'aria-label':'תקריב '+row.name_he,role:'img',class:'muscle-closeup'});
+        const closeup=svg('svg',{'aria-label':'תקריב '+name,role:'img',class:'muscle-closeup'});
         const bounds=marker.getBBox();
         const pad=7;
         closeup.setAttribute('viewBox',[bounds.x-pad,bounds.y-pad,bounds.width+pad*2,bounds.height+pad*2].join(' '));
@@ -1284,7 +1259,7 @@ function renderCoverage(rows, lastDirect, loads) {
         if (last) {
           const hours = Math.max(0, Math.floor((Date.now() - Date.parse(last)) / 3600000));
           const wording = hours < 24 ? 'פחות מיום' : Math.floor(hours / 24) + ' ימים';
-          detail.append(node('p','חלפו ' + wording + ' מעבודה ישירה. הזמן משקף אומדן כללי להתאוששות.' ,'muted'));
+          detail.append(node('p','חלפו ' + wording + ' מאז העבודה הישירה האחרונה.' ,'muted'));
         }
         const exercises = catalog.filter(item => !isRestricted(item) && item.exercise_muscles?.some(link =>
           link.role === 'primary' && link.muscles?.id === row.muscle_id));
@@ -1315,7 +1290,8 @@ function renderCoverage(rows, lastDirect, loads) {
     figure.append(body);
     figures.append(figure);
   }
-  panel.replaceChildren(mode, figures, detail, node('p',coverageLegends[mapMode],'muted'));
+  panel.replaceChildren(figures, detail, node('p',
+    'עומס בשבעת הימים האחרונים · אדום גבוה, כתום בינוני, ירוק נמוך, כחול ללא נתונים ואפור לשריר מושהה.', 'muted'));
 }
 
 const phaseStates = { active: 'פעיל', priority: 'בעדיפות', paused: 'מושהה' };
