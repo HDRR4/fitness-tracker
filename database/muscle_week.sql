@@ -12,8 +12,8 @@ with local_day as (
 ), targets as (
   select pm.muscle_id, pm.status from public.phase_muscles pm join phase p on p.id=pm.phase_id
 ), performed as (
-  select w.id, w.completed_at, e.exercise_id, e.muscle_snapshot
-  from public.workouts w join public.workout_exercises e on e.workout_id=w.id, bounds b
+  select sm.session_id as id, w.completed_at, e.exercise_id, e.muscle_snapshot
+  from public.workouts w join public.ironlog_session_members() sm on sm.workout_id=w.id join public.workout_exercises e on e.workout_id=w.id, bounds b
   where w.user_id=auth.uid() and w.completed_at between b.recent_start and now()
     and exists (select from public.workout_sets s where s.workout_exercise_id=e.id and s.completed)
 ), hits as (

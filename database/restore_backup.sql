@@ -17,7 +17,7 @@ begin
   foreach table_name in array array[
     'profiles','training_phases','phase_muscles','user_equipment','workout_programs',
     'workouts','workout_exercises','workout_sets','exercise_notes',
-    'training_restrictions','body_measurements','progress_photos'
+    'training_restrictions','sport_activities','body_measurements','progress_photos'
   ] loop
     rows := coalesce(backup_tables->table_name,'[]'::jsonb);
     if jsonb_typeof(rows) is distinct from 'array' then

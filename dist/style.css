@@ -55,3 +55,11 @@ nav button[aria-pressed=true] { background:light-dark(#dcebd5,#33442b); }
 button, select, label, input, textarea, summary, [role=button] { touch-action: manipulation; }
 .set input:not([type=range]), select, textarea { font-size: max(16px, 1rem); }
 .slider-controls { grid-template-columns: minmax(48px,auto) minmax(0,1fr) minmax(48px,auto); }
+#calendar-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px;text-align:center}
+#calendar-grid>div{min-height:3.2rem;padding:.25rem;background:var(--surface);border-radius:.35rem}
+#calendar-grid small{display:block;font-size:.72rem;overflow-wrap:anywhere;color:var(--green)}
+.photo-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.6rem}
+.photo-pair img{width:100%;height:auto}
+.reorder-handle{touch-action:none;display:inline-grid;min-width:44px;min-height:44px;place-items:center;cursor:grab}
+.muscle-closeup{display:block;width:100%;height:8rem;background:var(--bg);border-radius:.6rem;pointer-events:none}
+.history-exercises,.history-date{display:block;margin-top:.3rem;color:var(--muted);font-weight:400}

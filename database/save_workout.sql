@@ -62,8 +62,8 @@ begin
     end if;
 
     insert into public.workout_exercises
-      (user_id, workout_id, exercise_id, equipment_id, position, muscle_snapshot)
-    select owner_id, saved_id, entry.value->>'exercise', selected_equipment, entry.ordinality - 1,
+      (user_id, workout_id, exercise_id, equipment_id, position, superset, muscle_snapshot)
+    select owner_id, saved_id, entry.value->>'exercise', selected_equipment, entry.ordinality - 1, left(entry.value->>'superset',30),
       coalesce(jsonb_agg(jsonb_build_object('muscle_id', m.muscle_id, 'role', m.role)
                          order by m.muscle_id) filter (where m.muscle_id is not null), '[]'::jsonb)
     from public.exercise_muscles m where m.exercise_id = entry.value->>'exercise'
