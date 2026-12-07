@@ -10,8 +10,8 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="apple-touch-icon" href="./icon-180.png">
   <link rel="icon" href="./icon-192.png">
-  <link rel="stylesheet" href="./style.css?v=20">
-  <script type="module" src="./app.js?v=20"></script>
+  <link rel="stylesheet" href="./style.css?v=21">
+  <script type="module" src="./app.js?v=21"></script>
   <title>IronLog | יומן אימונים</title>
 </head>
 <body>
@@ -57,7 +57,8 @@
         <p id="rest-timer" hidden></p>
         <section id="workout-summary" class="panel" aria-live="polite" hidden></section>
         <form id="workout">
-          <div class="row add"><label for="exercise">תרגיל<select id="exercise"></select></label><button id="add-exercise" type="button">הוספה</button></div>
+          <h2 id="picker-heading">הוספת תרגיל</h2>
+          <div id="exercise-picker" aria-labelledby="picker-heading"></div>
           <div id="items"></div>
           <button class="primary save" type="submit">שמירת אימון</button>
         </form>
@@ -117,7 +118,7 @@
         <h1>קטלוג התרגילים</h1><label>חיפוש<input id="search" type="search"></label><label class="catalog-filter"><input id="catalog-favorites" type="checkbox"> מועדפים בלבד</label><label class="catalog-filter"><input id="catalog-phase-only" type="checkbox"> שרירים פעילים בתקופה בלבד</label><ul id="catalog-list"></ul>
       </section>
     </section>
-  <footer class="muted">IronLog · גרסה 20</footer>
+  <footer class="muted">IronLog · גרסה 21</footer>
   </main>
 </body>
 </html>

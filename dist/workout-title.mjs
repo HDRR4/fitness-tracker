@@ -9,13 +9,30 @@ const categories = [
   ['צוואר', ['neck']]
 ];
 
-export function workoutTitle(setsOfMuscles, fallback = 'אימון כוח') {
+function categoryLabels(setsOfMuscles) {
   const trained = new Set();
   for (const links of setsOfMuscles) {
     for (const link of links ?? []) {
       if (link.role === 'primary') trained.add(link.muscle_id ?? link.muscles?.id);
     }
   }
-  const labels = categories.filter(([,ids]) => ids.some(id => trained.has(id))).map(([label]) => label);
+  return categories.filter(([,ids]) => ids.some(id => trained.has(id))).map(([label]) => label);
+}
+
+export function groupExercises(exercises) {
+  const grouped = new Map(categories.map(([label]) => [label, []]));
+  for (const exercise of exercises) {
+    const labels = categoryLabels([exercise.exercise_muscles]);
+    if (!labels.length) labels.push('תרגילים נוספים');
+    for (const label of labels) {
+      if (!grouped.has(label)) grouped.set(label, []);
+      grouped.get(label).push(exercise);
+    }
+  }
+  return [...grouped].filter(([,entries]) => entries.length);
+}
+
+export function workoutTitle(setsOfMuscles, fallback = 'אימון כוח') {
+  const labels = categoryLabels(setsOfMuscles);
   return new Intl.ListFormat('he', {style:'long', type:'conjunction'}).format(labels) || fallback;
 }

@@ -1,4 +1,4 @@
-import { workoutTitle } from './workout-title.mjs';
+import { groupExercises, workoutTitle } from './workout-title.mjs?v=21';
 import { api, publishableKey } from './config.js';
 
 const $ = selector => document.querySelector(selector);
@@ -176,27 +176,12 @@ async function enter() {
     if (!(error instanceof TypeError) || !cached) throw error;
     catalog = JSON.parse(cached);
   }
-  const select = $('#exercise');
-  const groups = new Map();
-  for (const exercise of catalog) {
-    const group = exercise.exercise_muscles?.find(link => link.role === 'primary')?.muscles?.name_he ?? 'תרגילים נוספים';
-    if (!groups.has(group)) {
-      const options = node('optgroup');
-      options.label = group;
-      groups.set(group, options);
-    }
-    const option = node('option', exercise.name_he);
-    option.value = exercise.id;
-    groups.get(group).append(option);
-  }
-  select.replaceChildren(...[...groups.values()].sort((a,b) => a.label.localeCompare(b.label, 'he')));
-  const lastExercise = localStorage.getItem(accountKey('last-picked-exercise'));
-  if (catalog.some(exercise => exercise.id === lastExercise)) select.value = lastExercise;
   $('#auth').hidden = true;
   $('#workspace').hidden = false;
   $('#logout').hidden = false;
   blockedMuscles.clear();
   for (const id of JSON.parse(localStorage.getItem(accountKey('restricted')) || '[]')) blockedMuscles.add(id);
+  renderExercisePicker(true);
   void refreshRestrictions().catch(()=>{});
   restoreDraft();
   updateRestTimer();
@@ -239,8 +224,31 @@ $('#logout').addEventListener('click', task(async () => {
 }));
 const copiedSet = ({ weight, reps, side }) => ({ weight: Number(weight), reps, ...(side && side !== 'both' && {side}), planned: true });
 const blankSet = exercise => ({ weight: 0, reps: exercise.metric === 'seconds' ? 30 : 8 });
-$('#add-exercise').addEventListener('click', () => {
-  const exercise = catalog.find(exercise => exercise.id === $('#exercise').value);
+function renderExercisePicker(restorePosition = false) {
+  const picker = $('#exercise-picker');
+  const scroll = picker.scrollTop;
+  picker.replaceChildren();
+  for (const [label, exercises] of groupExercises(catalog.filter(exercise => !isRestricted(exercise)))) {
+    const section = node('section');
+    section.dataset.group = label;
+    section.append(node('h3',label));
+    const buttons = node('div',undefined,'exercise-buttons');
+    for (const exercise of exercises) {
+      buttons.append(action(exercise.name_he, () => {
+        localStorage.setItem(accountKey('catalog-group'),label);
+        addExercise(exercise);
+      },'subtle'));
+    }
+    section.append(buttons);
+    picker.append(section);
+  }
+  if (!picker.childElementCount) picker.append(node('p','אין תרגילים זמינים.'));
+  const last = restorePosition && localStorage.getItem(accountKey('catalog-group'));
+  const section = last && [...picker.children].find(element=>element.dataset.group===last);
+  picker.scrollTop = section ? section.offsetTop-picker.children[0].offsetTop : scroll;
+}
+
+function addExercise(exercise) {
   if (!exercise || items.length >= 40) return;
   if (isRestricted(exercise)) {message('התרגיל מערב שריר שסומן בהגבלות העומס.',true);return;}
   startedAt ||= new Date().toISOString();
@@ -250,7 +258,8 @@ $('#add-exercise').addEventListener('click', () => {
   renderItems();
   saveDraft();
   void loadPrevious(item, true);
-});
+  $('#items').lastElementChild?.scrollIntoView({block:'start'});
+}
 
 const sliderRanges = {
   weight: { label: 'משקל', unit: 'ק״ג', min: 0, max: 150, increment: 8 },
@@ -1003,22 +1012,18 @@ function showCatalog() {
   const favoritesKey = accountKey('favorite-exercises');
   const favorites = new Set(JSON.parse(localStorage.getItem(favoritesKey) || '[]'));
   const period = JSON.parse(localStorage.getItem(accountKey('catalog-period')) || 'null');
-  const groups = new Map();
-  for (const item of catalog) {
-    if (isRestricted(item)) continue;
-    if (!(item.name_he + ' ' + item.name_en).toLocaleLowerCase().includes(query)) continue;
-    if ($('#catalog-favorites').checked && !favorites.has(item.id)) continue;
+  const visible = catalog.filter(item => {
+    if (isRestricted(item)) return false;
+    if (!(item.name_he + ' ' + item.name_en).toLocaleLowerCase().includes(query)) return false;
+    if ($('#catalog-favorites').checked && !favorites.has(item.id)) return false;
     const primary = item.exercise_muscles?.filter(link => link.role === 'primary') ?? [];
-    const main = primary[0]?.muscles;
-    if ($('#catalog-phase-only').checked && period &&
-        primary.every(link => !['active','priority'].includes(period[link.muscles?.id]))) continue;
-    const group = main?.name_he ?? 'תרגילים נוספים';
-    if (!groups.has(group)) groups.set(group, []);
-    groups.get(group).push(item);
-  }
+    return !$('#catalog-phase-only').checked || !period ||
+      primary.some(link => ['active','priority'].includes(period[link.muscles?.id]));
+  });
+  const groups = groupExercises(visible);
   const list = $('#catalog-list');
   list.replaceChildren();
-  for (const [group, entries] of [...groups].sort(([a],[b]) => a.localeCompare(b, 'he'))) {
+  for (const [group, entries] of groups) {
     const section = node('li');
     section.dataset.group = group;
     section.append(node('h2', group));
@@ -1063,7 +1068,7 @@ function showCatalog() {
     section.append(cards);
     list.append(section);
   }
-  if (!groups.size) list.append(node('li', 'אין תרגילים מתאימים.'));
+  if (!groups.length) list.append(node('li', 'אין תרגילים מתאימים.'));
 }
 async function refreshCatalogPeriod() {
   const owner = session.user.id;
@@ -1668,10 +1673,15 @@ async function showProgress() {
   if (priorPhase === 'none' || phases.some(phase => phase.id === priorPhase)) filter.value = priorPhase;
   const exercise = $('#progress-exercise');
   const prior = exercise.value;
-  exercise.replaceChildren(...catalog.map(item => {
-    const option = node('option', item.name_he);
-    option.value = item.id;
-    return option;
+  exercise.replaceChildren(...groupExercises(catalog).map(([label,items]) => {
+    const options = node('optgroup');
+    options.label = label;
+    for (const item of items) {
+      const option = node('option',item.name_he);
+      option.value = item.id;
+      options.append(option);
+    }
+    return options;
   }));
   if (catalog.some(item => item.id === prior)) exercise.value = prior;
   await Promise.all([progressSummary(), progressTrend(true)]);
@@ -1862,11 +1872,8 @@ async function refreshRestrictions() {
   blockedMuscles.clear();
   for (const row of rows) blockedMuscles.add(row.muscle_id);
   localStorage.setItem(accountKey('restricted'),JSON.stringify([...blockedMuscles]));
-  for (const opt of $('#exercise').options) opt.disabled=isRestricted(catalog.find(e=>e.id===opt.value) || {});
-  if ($('#exercise').selectedOptions[0]?.disabled) {
-    const next=[...$('#exercise').options].find(o=>!o.disabled);
-    $('#exercise').value=next?.value || '';
-  }
+  renderExercisePicker();
+  if (!$('#catalog').hidden) showCatalog();
 }
 async function showProfile() {
   const owner=session.user.id, form=$('#profile-form');
