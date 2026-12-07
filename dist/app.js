@@ -858,7 +858,7 @@ async function history(more = false) {
   offset = start + rows.length;
   $('#history-more').hidden = rows.length < pageSize;
 }
-const illustratedExercises = new Set(["abduction","adduction","bicycle","chestpress","crunch","curl","deadbug","declinecrunch","glutepress","hacksquat","hipthrust","lateralraise","legextension","legpress","lyingcurl","neckiso","plank","pulldown","pushdown","rdl","reversecrunch","rotation","row","seatedcalf","seatedcurl","sideplank","standingcalf","standingcurl","tibband","tibraise"]);
+const illustratedExercises = new Set(["obliquecrunch","pronehipextension","sidelyinglegcircles","abduction","adduction","bicycle","chestpress","crunch","curl","deadbug","declinecrunch","glutepress","hacksquat","hipthrust","lateralraise","legextension","legpress","lyingcurl","neckiso","plank","pulldown","pushdown","rdl","reversecrunch","rotation","row","seatedcalf","seatedcurl","sideplank","standingcalf","standingcurl","tibband","tibraise"]);
 function showCatalog() {
   const query = $('#search').value.trim().toLocaleLowerCase();
   const favoritesKey = accountKey('favorite-exercises');
