@@ -69,3 +69,6 @@ button, select, label, input, textarea, summary, [role=button] { touch-action: m
 #exercise-picker h3{margin:0 0 .45rem;font-size:1rem;color:var(--green)}
 .exercise-buttons{display:flex;flex-wrap:wrap;gap:.4rem}
 .exercise-buttons button{font-size:1rem}
+.exercise-settings > summary,.set-options > summary{color:var(--muted);width:fit-content;min-height:44px;align-content:center}
+.exercise-settings > .row{flex-wrap:wrap}
+.set-options[open] label,.set-options[open] > button{margin-block:.5rem}

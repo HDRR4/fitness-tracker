@@ -1,4 +1,4 @@
-import { groupExercises, workoutTitle } from './workout-title.mjs?v=24';
+import { groupExercises, workoutTitle } from './workout-title.mjs?v=25';
 import { api, publishableKey } from './config.js';
 
 const $ = selector => document.querySelector(selector);
@@ -269,7 +269,7 @@ const sliderRanges = {
 
 const weightRanges = { legpress: { max: 245 } };
 
-function slider(model, name, kind, item) {
+function slider(model, name, kind, item, options) {
   const { exercise, equipment } = item;
   const range = sliderRanges[kind];
   const { label, unit, min, max, increment } = kind === 'weight'
@@ -325,7 +325,7 @@ function slider(model, name, kind, item) {
     increase.textContent = '+1';
     decrease.setAttribute('aria-label', 'הפחתת משקל בקילוגרם אחד');
     increase.setAttribute('aria-label', 'הגדלת משקל בקילוגרם אחד');
-    caption.firstChild.textContent = 'משקל · מדרגות 8 ק״ג';
+    input.setAttribute('title', 'מדרגות של 8 ק״ג');
   }
   input.addEventListener('input', () => display(valueAt(Number(input.value))));
   precise.addEventListener('change', () => {
@@ -337,12 +337,12 @@ function slider(model, name, kind, item) {
   const controls = node('div', undefined, 'slider-controls');
   controls.dir = 'ltr';
   controls.append(decrease, input, increase);
-  const exact = node('details');
-  exact.append(node('summary', 'הזנה מדויקת'), precise);
-  container.append(caption, controls, exact);
+  const exact = node('label', label + ' מדויק');
+  exact.append(precise);
+  options.append(exact);
+  container.append(caption, controls);
   if (kind === 'weight') {
-    const choices = node('details');
-    choices.append(node('summary', 'אפשרויות משקל'));
+    const choices = node('div');
     const recent = new Set();
     for (const row of item.previous ?? []) {
       for (const set of row.sets) {
@@ -369,7 +369,7 @@ function slider(model, name, kind, item) {
         renderItems();
       }, 'subtle'));
     }
-    if (recent.size || targets.length) container.append(choices);
+    if (recent.size || targets.length) options.append(choices);
   }
   display(model[name], false);
   return container;
@@ -406,8 +406,10 @@ function renderItems() {
   $('#items').replaceChildren(...items.map((item, itemIndex) => {
     const panel = node('section', undefined, 'panel');
     const title = node('div', undefined, 'row spread');
-    title.append(node('h2', item.exercise.name_he),
-      action('הסרת תרגיל', () => removeWithUndo(items, itemIndex, 'התרגיל הוסר.'), 'subtle'));
+    title.append(node('h2', item.exercise.name_he));
+    const settings = node('details', undefined, 'exercise-settings');
+    settings.append(node('summary','אפשרויות תרגיל'));
+    const removeExercise = action('הסרת תרגיל', () => removeWithUndo(items, itemIndex, 'התרגיל הוסר.'), 'subtle');
     const move = direction => {
       const next = itemIndex + direction;
       if (next < 0 || next >= items.length) return;
@@ -468,7 +470,7 @@ function renderItems() {
       const target=document.elementFromPoint(event.clientX,event.clientY)?.closest('#items > section');
       if(target)move([...$('#items').children].indexOf(target)-itemIndex);
     });
-    title.prepend(grip);
+    if (items.length > 1) controls.prepend(grip);
     const machine = equipmentEditor(item);
     const list = node('div', undefined, 'sets');
     item.sets.forEach((set, index) => {
@@ -477,7 +479,7 @@ function renderItems() {
       remove.disabled = item.sets.length === 1;
       remove.setAttribute('aria-label', 'הסרת סט ' + (index + 1));
       const heading = node('div', undefined, 'row spread');
-      heading.append(node('strong', 'סט ' + (index + 1)), remove);
+      heading.append(node('strong', 'סט ' + (index + 1)));
       const confirm = action(set.completed ? 'ביטול אישור' : 'אישור סט', () => {
         set.completed = !set.completed;
         const next = item.sets[index + 1];
@@ -517,15 +519,10 @@ function renderItems() {
         if (point.clientX-x>=56) confirm.click();
         if (point.clientX-x<=-56 && !remove.disabled) remove.click();
       }, {passive:true});
-      const duplicate = action('שכפול סט', () => {
-        item.sets.splice(index + 1, 0, copiedSet(set));
-        renderItems();
-        saveDraft();
-      }, 'subtle');
-      duplicate.disabled = item.sets.length >= 30;
-      row.append(heading, slider(set, 'weight', 'weight', item),
-        slider(set, 'reps', item.exercise.metric === 'seconds' ? 'seconds' : 'reps', item),
-        confirm, duplicate);
+      const options = node('details', undefined, 'set-options');
+      options.append(node('summary','אפשרויות סט'));
+      row.append(heading, slider(set, 'weight', 'weight', item, options),
+        slider(set, 'reps', item.exercise.metric === 'seconds' ? 'seconds' : 'reps', item, options), confirm);
       const side = node('select');
       side.setAttribute('aria-label','צד לסט ' + (index + 1));
       for (const [value,label] of Object.entries({both:'שני הצדדים',right:'ימין',left:'שמאל'})) {
@@ -539,10 +536,15 @@ function renderItems() {
         set.edited = true;
         saveDraft();
       });
-      const sides = node('details');
-      sides.open = Boolean(set.side && set.side !== 'both');
-      sides.append(node('summary','צד ביצוע'),side);
-      row.append(sides);
+      const sides = node('label','צד ביצוע');
+      sides.append(side);
+      options.append(sides);
+      if (!remove.disabled) {
+        remove.textContent = 'הסרת סט';
+        options.append(remove);
+      }
+      if (set.side && set.side !== 'both') heading.append(node('span',set.side === 'right' ? 'ימין' : 'שמאל'));
+      row.append(options);
       list.append(row);
     });
     const add = action('הוספת סט', () => { const last = item.sets.findLast(set => set.completed);
@@ -550,7 +552,8 @@ function renderItems() {
       renderItems();
       saveDraft(); });
     add.disabled = item.sets.length >= 30;
-    panel.append(title, controls, machine, comparison(item), list, add);
+    settings.append(controls, machine, removeExercise);
+    panel.append(title, settings, comparison(item), list, add);
     return panel;
   }));
 }

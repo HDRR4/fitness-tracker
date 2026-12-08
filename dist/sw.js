@@ -1,5 +1,5 @@
-const cacheName = 'ironlog-shell-v24';
-const shell = ['./', './index.html', './app.js?v=24', './config.js', './workout-title.mjs?v=24', './style.css?v=24',
+const cacheName = 'ironlog-shell-v25';
+const shell = ['./', './index.html', './app.js?v=25', './config.js', './workout-title.mjs?v=25', './style.css?v=25',
   './manifest.webmanifest', './icon-180.png', './icon-192.png', './icon-512.png',
   './pose-obliquecrunch.svg', './pose-pronehipextension.svg', './pose-sidelyinglegcircles.svg', './pose-abduction.svg', './pose-adduction.svg', './pose-bicycle.svg', './pose-chestpress.svg', './pose-crunch.svg', './pose-curl.svg', './pose-deadbug.svg', './pose-declinecrunch.svg', './pose-glutepress.svg', './pose-hacksquat.svg', './pose-hipthrust.svg', './pose-lateralraise.svg', './pose-legextension.svg', './pose-legpress.svg', './pose-lyingcurl.svg', './pose-neckiso.svg', './pose-plank.svg', './pose-pulldown.svg', './pose-pushdown.svg', './pose-rdl.svg', './pose-reversecrunch.svg', './pose-rotation.svg', './pose-row.svg', './pose-seatedcalf.svg', './pose-seatedcurl.svg', './pose-sideplank.svg', './pose-standingcalf.svg', './pose-standingcurl.svg', './pose-tibband.svg', './pose-tibraise.svg'];
 self.addEventListener('install', event => {
