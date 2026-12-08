@@ -1,4 +1,4 @@
-import { groupExercises, workoutTitle } from './workout-title.mjs?v=23';
+import { groupExercises, workoutTitle } from './workout-title.mjs?v=24';
 import { api, publishableKey } from './config.js';
 
 const $ = selector => document.querySelector(selector);
@@ -1183,7 +1183,7 @@ const bodyContours = {
   front:'M36 41Q49 39 58 45L58 56Q46 57 38 51 M84 41Q71 39 62 45V56Q74 57 82 51 M60 57V89 M49 65H71 M47 74H73 M48 83H72 M44 94Q47 113 50 135 M76 94Q73 113 70 135 M50 141L50 172 M70 141L70 172',
   back:'M60 33V92 M45 43L57 54L44 64 M75 43L63 54L76 64 M43 66L57 77 M77 66L63 77 M42 92Q46 105 57 101 M78 92Q74 105 63 101 M44 106Q51 116 50 134 M76 106Q69 116 70 134 M49 140Q43 153 50 166 M71 140Q77 153 70 166'
 };
-const coverageColors = { met:'#487d44', partial:'#ac741d', missing:'#b34440', paused:'#697579', untargeted:'#396f87' };
+const muscleColors = { paused:'#396f87', untrained:'#697579', once:'#487d44', repeated:'#b34440' };
 
 function weeklyFrequency(value) {
   const count = Number(value);
@@ -1212,10 +1212,10 @@ function renderCoverage(rows, lastDirect) {
       if (!positions.includes(row.muscle_id)) continue;
       const region = regionShapes[row.muscle_id];
       const count = Number(row.exercise_count);
-      let status = count === 0 ? 'untargeted' : count === 1 ? 'met' : count < 4 ? 'partial' : 'missing';
+      let status = count === 0 ? 'untrained' : count === 1 ? 'once' : 'repeated';
       if (row.status === 'paused') status = 'paused';
       const name = row.muscle_id === 'forearms' ? 'אמה' : row.name_he;
-      const marker = svg('g', {fill:coverageColors[status], role:'button', tabindex:'0',
+      const marker = svg('g', {fill:muscleColors[status], role:'button', tabindex:'0',
         'aria-label':name, 'aria-pressed':'false'});
       marker.append(svg('path',{d:region}), svg('path',{d:region, transform:'translate(120 0) scale(-1 1)'}));
       const label = svg('title', {});
