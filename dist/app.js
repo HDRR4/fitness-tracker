@@ -1,4 +1,4 @@
-import { groupExercises, workoutTitle } from './workout-title.mjs?v=25';
+import { groupExercises, workoutTitle } from './workout-title.mjs?v=26';
 import { api, publishableKey } from './config.js';
 
 const $ = selector => document.querySelector(selector);
@@ -291,13 +291,6 @@ function slider(model, name, kind, item, options) {
   value.setAttribute('aria-hidden', 'true');
   caption.append(value);
 
-  const precise = node('input');
-  precise.type = 'number';
-  precise.inputMode = kind === 'weight' ? 'decimal' : 'numeric';
-  precise.min = String(min);
-  precise.max = String(max);
-  precise.step = String(kind === 'weight' ? Math.min(1, increment) : 1);
-  precise.setAttribute('aria-label', label + ' מדויק');
   const valueAt = index => Math.min(max, min + index * increment);
   const indexAt = current => Math.min(intervals, Math.round((current - min) / increment));
 
@@ -309,7 +302,6 @@ function slider(model, name, kind, item, options) {
     }
     const current = model[name];
     input.value = String(indexAt(current));
-    precise.value = String(current);
     value.textContent = formatter.format(current) + ' ' + unit;
     input.setAttribute('aria-valuetext', value.textContent);
     decrease.disabled = current <= min;
@@ -325,21 +317,11 @@ function slider(model, name, kind, item, options) {
     increase.textContent = '+1';
     decrease.setAttribute('aria-label', 'הפחתת משקל בקילוגרם אחד');
     increase.setAttribute('aria-label', 'הגדלת משקל בקילוגרם אחד');
-    input.setAttribute('title', 'מדרגות של 8 ק״ג');
   }
   input.addEventListener('input', () => display(valueAt(Number(input.value))));
-  precise.addEventListener('change', () => {
-    const step = Number(precise.step);
-    const next = Number(precise.value);
-    if (!precise.value || !Number.isFinite(next)) return display(model[name], false);
-    display(Math.round(next / step) * step);
-  });
   const controls = node('div', undefined, 'slider-controls');
   controls.dir = 'ltr';
   controls.append(decrease, input, increase);
-  const exact = node('label', label + ' מדויק');
-  exact.append(precise);
-  options.append(exact);
   container.append(caption, controls);
   if (kind === 'weight') {
     const choices = node('div');
