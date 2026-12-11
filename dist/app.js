@@ -1,4 +1,4 @@
-import { groupExercises, workoutTitle } from './workout-title.mjs?v=27';
+import { groupExercises, workoutTitle } from './workout-title.mjs?v=28';
 import { api, publishableKey } from './config.js';
 
 const $ = selector => document.querySelector(selector);
@@ -269,7 +269,7 @@ const sliderRanges = {
   seconds: { label: 'משך', unit: 'שניות', min: 1, max: 120, increment: 1 }
 };
 
-const weightRanges = { legpress: { max: 245 } };
+const weightRanges = { legpress: { max: 245 }, inclinelegpress: { max: 245 } };
 
 function slider(model, name, kind, item, options) {
   const { exercise, equipment } = item;
