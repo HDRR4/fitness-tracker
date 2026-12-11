@@ -1,6 +1,7 @@
 // Ordered labels keep a mixed workout's name stable when exercises are reordered.
 const categories = [
-  ['רגליים', ['quads','hamstrings','glutes','abductors','adductors','calves','soleus','tibialis']],
+  ['רגליים', ['quads','hamstrings','abductors','adductors','calves','soleus','tibialis']],
+  ['ישבן', ['glutes']],
   ['בטן', ['abs','core','externaloblique','internaloblique']],
   ['חזה', ['chest']],
   ['גב', ['lats','upperback','lowerback','traps']],

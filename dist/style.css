@@ -9,7 +9,7 @@
 .slider-controls input{accent-color:var(--green);padding:0;margin:0;background:transparent;border:0}
 .slider-step{padding:0;font-size:1.25rem}
 
-#catalog-list li{display:flow-root}.exercise-pose{float:inline-end;width:clamp(6rem,26vw,9rem);height:auto;aspect-ratio:4/3;margin-inline-start:.75rem;border-radius:.65rem}.muscle-count{color:var(--green);font-weight:650}.muscle-choices{display:flex;gap:.45rem;flex-wrap:wrap;margin-top:.55rem}
+.exercise-pose{float:inline-end;width:clamp(6rem,26vw,9rem);height:auto;aspect-ratio:4/3;margin-inline-start:.75rem;border-radius:.65rem}.muscle-count{color:var(--green);font-weight:650}.muscle-choices{display:flex;gap:.45rem;flex-wrap:wrap;margin-top:.55rem}
 
 input:not([type=range]), textarea, select { font-size: max(16px, 1rem); }
 
@@ -22,9 +22,6 @@ input:not([type=range]), textarea, select { font-size: max(16px, 1rem); }
 .muscle-figures g[role=button] { cursor: pointer; stroke: var(--surface); stroke-width: .8; }
 .muscle-figures g[aria-pressed=true], .muscle-figures g:focus-visible { stroke: var(--text); stroke-width: 1.5; }
 
-#progress-summary, #progress-trend { margin-block: 1rem; }
-.progress-bars li { display: grid; grid-template-columns: 5rem minmax(0,1fr) 5rem; gap: .5rem; align-items: center; margin-block: .4rem; }
-.progress-bars meter { width: 100%; }
 
 .catalog-filter { display: flex; align-items: center; gap: .5rem; min-height: 44px; }
 .catalog-filter input { width: 1.2rem; min-height: auto; }
@@ -55,14 +52,9 @@ nav button[aria-pressed=true] { background:light-dark(#dcebd5,#33442b); }
 button, select, label, input, textarea, summary, [role=button] { touch-action: manipulation; }
 .set input:not([type=range]), select, textarea { font-size: max(16px, 1rem); }
 .slider-controls { grid-template-columns: minmax(48px,auto) minmax(0,1fr) minmax(48px,auto); }
-#calendar-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px;text-align:center}
-#calendar-grid>div{min-height:3.2rem;padding:.25rem;background:var(--surface);border-radius:.35rem}
-#calendar-grid small{display:block;font-size:.72rem;overflow-wrap:anywhere;color:var(--green)}
-.photo-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.6rem}
-.photo-pair img{width:100%;height:auto}
 .reorder-handle{touch-action:none;display:inline-grid;min-width:44px;min-height:44px;place-items:center;cursor:grab}
 .muscle-closeup{display:block;width:100%;height:8rem;background:var(--bg);border-radius:.6rem;pointer-events:none}
-.history-exercises,.history-date{display:block;margin-top:.3rem;color:var(--muted);font-weight:400}
+.history-exercises{display:block;margin-top:.3rem;color:var(--muted);font-weight:400}
 #exercise-picker{position:relative;max-height:42vh;overflow-y:auto;overscroll-behavior:contain;margin:.6rem 0 1rem;border:1px solid var(--line);border-radius:.8rem;background:var(--surface)}
 #exercise-picker section{padding:.45rem .7rem .7rem}
 #exercise-picker section+section{border-top:1px solid var(--line)}
@@ -72,3 +64,24 @@ button, select, label, input, textarea, summary, [role=button] { touch-action: m
 .exercise-settings > summary,.set-options > summary{color:var(--muted);width:fit-content;min-height:44px;align-content:center}
 .exercise-settings > .row{flex-wrap:wrap}
 .set-options[open] label,.set-options[open] > button{margin-block:.5rem}
+
+nav { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: .4rem; }
+nav button { padding-inline: .25rem; }
+#exercise-picker h4 { margin: .75rem 0 .35rem; font-size: .94rem; color: var(--muted); }
+#exercise-picker h3 { font-size: 1.14rem; }
+#exercise-picker section { padding: .85rem; }
+#exercise-picker { max-height: 52dvh; }
+.set-progress summary { color: var(--green); padding-block: .65rem; line-height: 1.5; }
+.set-progress p { margin: .35rem 0; }
+.week-day { padding: .9rem 0; border-block-start: 1px solid var(--line); }
+.week-day h2 { display: flex; align-items: baseline; justify-content: space-between; }
+.week-day small { font-size: .9rem; font-weight: 400; }
+.week-day[aria-current] h2 { color: var(--green); }
+.week-day > span { display: block; margin-top: .3rem; font-size: .94rem; }
+.week-day details.card { margin: .6rem 0 0; padding: .8rem; border-radius: .75rem; }
+.week-day > details > summary { font-weight: 700; line-height: 1.5; }
+.week-day .history-exercises { margin-top: .25rem; }
+.muscle-choices button[aria-pressed=true] { color: var(--green); border-color: currentColor; }
+.muscle-closeup { margin-block: .75rem; }
+#muscle-map [aria-live] > p { margin: .4rem 0; }
+.day-muscles { display: block; font-size: .94rem; color: var(--green); font-weight: 500; }

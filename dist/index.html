@@ -10,8 +10,8 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="apple-touch-icon" href="./icon-180.png">
   <link rel="icon" href="./icon-192.png">
-  <link rel="stylesheet" href="./style.css?v=26">
-  <script type="module" src="./app.js?v=26"></script>
+  <link rel="stylesheet" href="./style.css?v=27">
+  <script type="module" src="./app.js?v=27"></script>
   <title>IronLog | יומן אימונים</title>
 </head>
 <body>
@@ -33,25 +33,11 @@
       <details class="install"><summary>התקנה באייפון</summary><p>פתחו את IronLog ב־Safari, הקישו על שיתוף ובחרו ״הוספה למסך הבית״.</p></details>
     </section>
     <section id="workspace" hidden>
-      <nav aria-label="תצוגות"><button data-view="home">בית</button><button data-view="log" aria-pressed="true">אימון</button><button data-view="history" aria-pressed="false">היסטוריה</button><button data-view="catalog" aria-pressed="false">תרגילים</button><button data-view="muscles" aria-pressed="false">שרירים</button><button data-view="progress" aria-pressed="false">התקדמות</button><button data-view="profile">פרופיל</button></nav>
-      <section id="home" hidden>
-        <h1>השבוע שלי</h1><button id="home-start" class="primary">אימון חופשי</button>
-        <div id="home-week" class="panel" aria-live="polite"></div><div id="home-next" class="panel"></div>
-        <h2>לוח אימונים ופעילויות</h2><label>חודש<input id="calendar-month" type="month"></label>
-        <div id="calendar-grid"></div>
-        <details class="card"><summary>תיעוד פעילות נוספת</summary><form id="activity-form">
-          <label>פעילות<input name="activity" list="activity-kinds" required maxlength="80"></label>
-          <datalist id="activity-kinds"><option>כדורגל</option><option>ריצה</option><option>שחייה</option></datalist>
-          <label>תאריך<input name="day" required type="date"></label>
-          <label>משך בדקות<input name="minutes" type="number" min="1" max="1440" required></label>
-          <button>שמירת פעילות</button></form></details>
-      </section>
-      <section id="profile" hidden><h1>הפרופיל שלי</h1><p id="profile-email"></p>
-        <form id="profile-form"><label>שם לתצוגה<input name="display_name" maxlength="100"></label>
-          <label>האימון הבא<select name="next_program"></select></label><button>שמירת הגדרות</button></form>
-        <details class="card"><summary>מגבלות עומס</summary><div id="restrictions"></div></details>
-        <button id="profile-phase">תקופות ויעדים</button> <button id="profile-backup">גיבוי ושחזור</button>
-      </section>
+      <nav aria-label="תצוגות">
+        <button data-view="log" aria-pressed="true">אימון</button>
+        <button data-view="history" aria-pressed="false">היסטוריה</button>
+        <button data-view="muscles" aria-pressed="false">שרירים</button>
+      </nav>
       <section id="log">
         <h1>אימון</h1>
         <p id="rest-timer" hidden></p>
@@ -70,15 +56,22 @@
         </details>
       </section>
       <section id="history" hidden>
-        <div class="row spread"><h1>היסטוריית אימונים</h1><button id="export" class="subtle">ייצוא נתונים</button></div>
-        <details class="card"><summary>שחזור מגיבוי</summary>
+        <h1>השבוע שלי</h1>
+        <div id="history-list" aria-live="polite"></div>
+        <details class="card"><summary>תיעוד פעילות נוספת</summary><form id="activity-form">
+          <label>פעילות<input name="activity" list="activity-kinds" required maxlength="80"></label>
+          <datalist id="activity-kinds"><option>כדורגל</option><option>ריצה</option><option>שחייה</option></datalist>
+          <label>תאריך<input name="day" required type="date"></label>
+          <label>משך בדקות<input name="minutes" type="number" min="1" max="1440" required></label>
+          <button>שמירת פעילות</button></form></details>
+        <details class="card"><summary>גיבוי ושחזור</summary>
+          <button id="export" class="subtle">ייצוא נתונים</button>
           <form id="restore-form">
             <p>אפשר לטעון קובץ גיבוי של החשבון המחובר. רשומות שכבר קיימות יישארו במערכת.</p>
             <label>קובץ גיבוי<input type="file" accept="application/json,.json" required></label>
             <button type="submit">שחזור נתונים</button>
           </form>
         </details>
-        <div id="history-summary"></div><div id="history-list"></div><button id="history-more" hidden>אימונים קודמים</button>
       </section>
       <section id="muscles" hidden>
         <h1>השרירים שלי</h1>
@@ -90,35 +83,10 @@
         <h2>מפת שרירים על הגוף</h2>
         <div id="muscle-map" class="panel"></div>
         <div id="muscle-list" aria-live="polite"></div>
-      </section>
-      <section id="progress" hidden>
-        <h1>התקדמות</h1>
-        <label>תקופת אימון<select id="progress-phase"><option value="">כל התקופות</option></select></label>
-        <label>טווח סיכום<select id="progress-range"><option value="week">השבוע</option><option value="month">החודש</option><option value="year">השנה</option></select></label>
-        <div id="progress-summary" aria-live="polite"></div>
-        <label>תרגיל<select id="progress-exercise"></select></label>
-        <label>מכשיר<select id="progress-equipment"></select></label>
-        <div id="progress-trend" aria-live="polite"></div>
-        <details id="body-records" class="card">
-          <summary>מדדי גוף ותמונות התקדמות</summary>
-          <form id="measurement-form">
-            <label>משקל גוף בק״ג<input name="weight_kg" type="number" inputmode="decimal" min="1" max="1000" step="0.1"></label>
-            <label>היקף מותניים בס״מ<input name="waist_cm" type="number" inputmode="decimal" min="1" max="1000" step="0.1"></label>
-            <label>אחוז שומן<input name="body_fat" type="number" inputmode="decimal" step="0.1" min="0.1" max="100"></label><label>היקף אגן בס״מ<input name="hips" type="number" inputmode="decimal" step="0.1" min="0.1" max="500"></label><label>היקף ירך בס״מ<input name="thigh" type="number" inputmode="decimal" step="0.1" min="0.1" max="500"></label><label>היקף חזה בס״מ<input name="chest" type="number" inputmode="decimal" step="0.1" min="0.1" max="500"></label><label>היקף זרוע בס״מ<input name="arm" type="number" inputmode="decimal" step="0.1" min="0.1" max="300"></label><button type="submit">שמירת מדידה</button>
-          </form>
-          <ul id="body-measures"></ul>
-          <form id="photo-form">
-            <label>תמונת התקדמות<input type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" capture="environment" required></label>
-            <button type="submit">שמירת תמונה פרטית</button>
-          </form>
-          <div id="photo-compare"></div><ul id="progress-photos"></ul>
-        </details>
-      </section>
-      <section id="catalog" hidden>
-        <h1>קטלוג התרגילים</h1><label>חיפוש<input id="search" type="search"></label><label class="catalog-filter"><input id="catalog-favorites" type="checkbox"> מועדפים בלבד</label><label class="catalog-filter"><input id="catalog-phase-only" type="checkbox"> שרירים פעילים בתקופה בלבד</label><ul id="catalog-list"></ul>
+        <details class="card" id="limits"><summary>מגבלות עומס</summary><div id="restrictions"></div></details>
       </section>
     </section>
-  <footer class="muted">IronLog · גרסה 26</footer>
+  <footer class="muted">IronLog · גרסה 27</footer>
   </main>
 </body>
 </html>

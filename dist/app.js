@@ -1,4 +1,4 @@
-import { groupExercises, workoutTitle } from './workout-title.mjs?v=26';
+import { groupExercises, workoutTitle } from './workout-title.mjs?v=27';
 import { api, publishableKey } from './config.js';
 
 const $ = selector => document.querySelector(selector);
@@ -16,9 +16,7 @@ const message = (text = '', error = false) => {
 };
 let session, refreshInFlight, catalog = [], items = [], draftId, startedAt;
 let draftName = '', draftNotes = '';
-let offset = 0;
 let draggedExercise = null;
-const pageSize = 20;
 const themeSetting = $('#theme');
 const themes = new Set(['auto','light','dark']);
 const savedTheme = localStorage.getItem('ironlog-theme');
@@ -124,30 +122,16 @@ function signOut() {
   catalog = [];
   newDraft();
   $('#history-list').replaceChildren();
-  $('#history-summary').replaceChildren();
   $('#workout-summary').replaceChildren();
   $('#workout-summary').hidden = true;
   $('#program-list').replaceChildren();
-  $('#progress-phase').replaceChildren();
-  $('#progress-summary').replaceChildren();
-  $('#progress-trend').replaceChildren();
   clearPhotoPreviews();
-  $('#body-records').open = false;
-  $('#measurement-form').reset();
-  $('#photo-form').reset();
   $('#restore-form').reset();
-  $('#body-measures').replaceChildren();
-  $('#progress-photos').replaceChildren();
-  for (const id of ['photo-compare','home-week','home-next','calendar-grid','restrictions','profile-email']) $('#'+id).replaceChildren();
-  $('#profile-form').reset();
-  $('#profile-form [name=next_program]').replaceChildren();
+  $('#restrictions').replaceChildren();
+  $('#limits').open = false;
   $('#activity-form').reset();
   blockedMuscles.clear();
   $('#program-editor').open = false;
-  $('#catalog-list').replaceChildren();
-  $('#search').value = '';
-  $('#catalog-favorites').checked = false;
-  $('#catalog-phase-only').checked = false;
   $('#muscle-list').replaceChildren();
   $('#phase-editor').open = false;
   $('#phase-settings').replaceChildren();
@@ -224,6 +208,19 @@ $('#logout').addEventListener('click', task(async () => {
 }));
 const copiedSet = ({ weight, reps, side }) => ({ weight: Number(weight), reps, ...(side && side !== 'both' && {side}), planned: true });
 const blankSet = exercise => ({ weight: 0, reps: exercise.metric === 'seconds' ? 30 : 8 });
+function legGroups(exercises) {
+  const regions = [
+    ['קדמת הירך', ['quads']],
+    ['ירך אחורית', ['hamstrings']],
+    ['מרחיקי הירך', ['abductors']],
+    ['מקרבי הירך', ['adductors']],
+    ['שוקיים ותאומים', ['calves','soleus','tibialis']]
+  ];
+  return regions.map(([label, ids]) => [label, exercises.filter(exercise =>
+    exercise.exercise_muscles.some(link => link.role === 'primary' && ids.includes(link.muscles?.id))
+  )]).filter(([,entries]) => entries.length);
+}
+
 function renderExercisePicker(restorePosition = false) {
   const picker = $('#exercise-picker');
   const scroll = picker.scrollTop;
@@ -232,14 +229,18 @@ function renderExercisePicker(restorePosition = false) {
     const section = node('section');
     section.dataset.group = label;
     section.append(node('h3',label));
-    const buttons = node('div',undefined,'exercise-buttons');
-    for (const exercise of exercises) {
-      buttons.append(action(exercise.name_he, () => {
-        localStorage.setItem(accountKey('catalog-group'),label);
-        addExercise(exercise);
-      },'subtle'));
+    const groups = label === 'רגליים' ? legGroups(exercises) : [[null, exercises]];
+    for (const [name, entries] of groups) {
+      if (name) section.append(node('h4', name));
+      const buttons = node('div',undefined,'exercise-buttons');
+      for (const exercise of entries) {
+        buttons.append(action(exercise.name_he, () => {
+          localStorage.setItem(accountKey('catalog-group'),label);
+          addExercise(exercise);
+        },'subtle'));
+      }
+      section.append(buttons);
     }
-    section.append(buttons);
     picker.append(section);
   }
   if (!picker.childElementCount) picker.append(node('p','אין תרגילים זמינים.'));
@@ -261,6 +262,7 @@ function addExercise(exercise) {
   $('#items').lastElementChild?.scrollIntoView({block:'start'});
 }
 
+const illustratedExercises = new Set(["obliquecrunch","pronehipextension","sidelyinglegcircles","abduction","adduction","bicycle","chestpress","crunch","curl","deadbug","declinecrunch","glutepress","hacksquat","hipthrust","lateralraise","legextension","legpress","lyingcurl","neckiso","plank","pulldown","pushdown","rdl","reversecrunch","rotation","row","seatedcalf","seatedcurl","sideplank","standingcalf","standingcurl","tibband","tibraise"]);
 const sliderRanges = {
   weight: { label: 'משקל', unit: 'ק״ג', min: 0, max: 150, increment: 8 },
   reps: { label: 'חזרות', unit: 'חזרות', min: 1, max: 30, increment: 1 },
@@ -535,6 +537,19 @@ function renderItems() {
       saveDraft(); });
     add.disabled = item.sets.length >= 30;
     settings.append(controls, machine, removeExercise);
+    if (item.exercise.cues) {
+      const guide = node('details');
+      guide.append(node('summary','איך מבצעים'));
+      if (illustratedExercises.has(item.exercise.id)) {
+        const image = node('img',undefined,'exercise-pose');
+        image.src = './pose-' + item.exercise.id + '.svg';
+        image.alt = item.exercise.name_he;
+        image.loading = 'lazy';
+        guide.append(image);
+      }
+      guide.append(node('p',item.exercise.cues));
+      settings.append(guide);
+    }
     panel.append(title, settings, comparison(item), list, add);
     return panel;
   }));
@@ -610,49 +625,36 @@ async function loadPrevious(item, fill) {
 }
 
 function comparison(item) {
-  const section = node('div');
-  const previous = item.previous?.[0];
-  if (!previous) return section;
+  const section = node('details', undefined, 'set-progress');
+  const previous = item.previous?.[0]?.sets;
+  if (!previous?.length) return document.createDocumentFragment();
   const timed = item.exercise.metric === 'seconds';
-  const completed = item.sets.filter(set => set.completed);
-  const reps = sets => sets.reduce((sum,set) => sum + Number(set.reps), 0);
-  const maxWeight = sets => Math.max(0,...sets.map(set => Number(set.weight)));
-  const unweighted = !timed && !maxWeight(previous.sets) && !maxWeight(completed);
-  const volume = sets => timed || unweighted ? reps(sets) :
-    sets.reduce((sum,set) => sum + Number(set.weight) * Number(set.reps), 0);
-  const unit = timed ? ' שניות' : unweighted ? ' חזרות' : ' ק״ג';
-  const date = new Intl.DateTimeFormat('he-IL',{dateStyle:'short'}).format(new Date(previous.completed_at));
-  section.append(node('p', 'אימון קודם · ' + date + ' · ' + previous.sets.length + ' סטים · ' + volume(previous.sets) + unit, 'muted'));
-  if (completed.length && completed.length === item.sets.length) {
-    const signed = number => new Intl.NumberFormat('he-IL',{signDisplay:'exceptZero',maximumFractionDigits:1}).format(number);
-    const before = volume(previous.sets);
-    const delta = volume(completed) - before;
-    section.append(node('p', 'שינוי מהאימון הקודם · ' + signed(delta) + unit +
-      (before ? ' (' + signed(100 * delta / before) + '%)' : '')));
-    const changes = ['סטים ' + signed(completed.length - previous.sets.length)];
-    if (!timed && !unweighted) changes.push('משקל מרבי ' + signed(maxWeight(completed) - maxWeight(previous.sets)) + ' ק״ג',
-      'חזרות ' + signed(reps(completed) - reps(previous.sets)));
-    section.append(node('p',changes.join(' · '),'muted'));
+  const describe = set => timed ? set.reps + ' שניות' :
+    Number(set.weight) ? set.weight + ' ק״ג × ' + set.reps : set.reps + ' חזרות';
+  const pairs = item.sets.flatMap((set,index) => {
+    const old = previous[index];
+    if (!set.completed || !old || (old.side || 'both') !== (set.side || 'both')) return [];
+    return [{set,old,index}];
+  });
+  let label = 'בפעם הקודמת · ' + describe(previous[0]);
+  if (pairs.length) {
+    const {set,old,index} = pairs.at(-1);
+    const difference = Number(set.reps) - Number(old.reps);
+    const unit = timed ? ' שניות' : ' חזרות';
+    const amount = Math.abs(difference) === 1 ? (timed ? 'שנייה אחת' : 'חזרה אחת') : Math.abs(difference) + unit;
+    const change = !timed && Number(set.weight) !== Number(old.weight)
+      ? describe(old) + ' לעומת ' + describe(set) + ' עכשיו'
+      : difference ? amount + (difference > 0 ? ' יותר' : ' פחות') : 'כמו בפעם הקודמת';
+    label = 'סט ' + (index+1) + ' · ' + change;
   }
-  if (completed.length) {
-    const breakdown = node('details');
-    breakdown.append(node('summary','השוואת סטים לאימון הקודם'));
-    item.sets.forEach((set,i)=>{
-      if (!set.completed) return;
-      const old=previous.sets[i];
-      const describe=s=>timed ? s.reps+' שניות' : s.weight+' ק״ג × '+s.reps;
-      breakdown.append(node('p','סט '+(i+1)+' · '+(old ? 'קודם '+describe(old) : 'סט נוסף')+' · כעת '+describe(set)));
-    });
-    section.append(breakdown);
+  section.append(node('summary',label));
+  for (const {set,old,index} of pairs) {
+    section.append(node('p','סט '+(index+1)+' · קודם '+describe(old)+' · כעת '+describe(set)));
   }
-  const history = node('details');
-  history.append(node('summary','היסטוריית התרגיל במכשיר'));
   for (const row of item.previous) {
-    const date = new Intl.DateTimeFormat('he-IL', { dateStyle:'short' }).format(new Date(row.completed_at));
-    history.append(node('p', date + ' · ' + row.sets.map(set =>
-      timed ? set.reps + ' שנ׳' : set.weight + ' × ' + set.reps).join(' · ')));
+    const date = new Date(row.completed_at).toLocaleDateString('he-IL');
+    section.append(node('p',date+' · '+row.sets.map(describe).join(' · '),'muted'));
   }
-  section.append(history);
   return section;
 }
 
@@ -810,32 +812,17 @@ $('#workout').addEventListener('submit', task(async event => {
 
 function showWorkoutSummary(exercises) {
   const panel = $('#workout-summary');
-  const completedItems = exercises.filter(item => item.sets.some(set => set.completed));
   const lines = node('ul');
   let count = 0;
-  let comparable = 0;
-  let volume = 0;
-  let previousVolume = 0;
-  for (const item of completedItems) {
+  for (const item of exercises) {
     const sets = item.sets.filter(set => set.completed);
-    const timed = item.exercise.metric === 'seconds';
-    const metric = values => values.reduce((total,set) => total +
-      (timed ? Number(set.reps) : Number(set.reps) * Number(set.weight)), 0);
-    const now = metric(sets);
-    const before = item.previous?.[0]?.sets;
+    if (!sets.length) continue;
     count += sets.length;
-    if (!timed && before) {
-      comparable++;
-      volume += now;
-      previousVolume += metric(before);
-    }
-    const unit = timed ? ' שניות' : ' ק״ג';
-    lines.append(node('li', item.exercise.name_he + ' · ' + sets.length + ' סטים · ' + formatNumber(now) + unit +
-      (before ? ' · קודם ' + formatNumber(metric(before)) + unit : '')));
+    const total = sets.reduce((sum,set) => sum + Number(set.reps),0);
+    const unit = item.exercise.metric === 'seconds' ? ' שניות' : ' חזרות';
+    lines.append(node('li', item.exercise.name_he + ' · ' + total + unit));
   }
-  panel.replaceChildren(node('h2','סיכום אימון'), node('p',count + ' סטים הושלמו'), lines);
-  if (comparable) panel.append(node('p', 'השוואת תרגילים עם היסטוריה · ' +
-    formatNumber(volume) + ' ק״ג כעת · ' + formatNumber(previousVolume) + ' ק״ג באימון הקודם'));
+  panel.replaceChildren(node('h2','סיכום אימון · ' + count + ' סטים'), lines);
   panel.hidden = false;
 }
 
@@ -910,10 +897,33 @@ function workoutVolume(workout) {
 }
 
 const projection = 'id,name,started_at,completed_at,notes,workout_exercises(muscle_snapshot,superset,position,exercise_id,exercises(name_he,metric),workout_sets(id,position,weight,reps,side,completed))';
-async function history(more = false) {
-  const start = more ? offset : 0;
+const historyMuscles = {
+  quads:'קדמת הירך', hamstrings:'ירך אחורית', adductors:'מקרבי הירך', abductors:'מרחיקי הירך',
+  calves:'תאומים', soleus:'סוליה', tibialis:'שוק קדמית', glutes:'ישבן', abs:'ישר בטני',
+  core:'שרירי ליבה', externaloblique:'אלכסונים חיצוניים', internaloblique:'אלכסונים פנימיים',
+  chest:'חזה', lats:'רחב גבי', upperback:'גב עליון', lowerback:'גב תחתון', traps:'טרפז',
+  frontdelt:'כתף קדמית', sidedelt:'כתף צידית', reardelt:'כתף אחורית',
+  biceps:'יד קדמית', triceps:'יד אחורית', forearms:'אמה', neck:'צוואר'
+};
+let historyRequest = 0;
+document.addEventListener('visibilitychange',task(async () => {
+  if (!document.hidden && session && !$('#history').hidden && $('#history-list').dataset.date !== localDate(new Date())) {
+    await history();
+  }
+}));
+async function history() {
+  const request = ++historyRequest;
   const owner = session.user.id;
-  const sessions = await rest('rpc/ironlog_sessions?limit=' + pageSize + '&offset=' + start);
+  const today = new Date();
+  const first = new Date(today.getFullYear(),today.getMonth(),today.getDate()-today.getDay());
+  const list = $('#history-list');
+  list.replaceChildren();
+  $('#activity-form [name=day]').value = localDate(today);
+  const [sessions,activities] = await Promise.all([
+    pagesOf('rpc/ironlog_sessions?started_at=gte.'+first.toISOString()+'&started_at=lte.'+today.toISOString()+'&order=started_at,id'),
+    pagesOf('sport_activities?performed_on=gte.'+localDate(first)+'&performed_on=lte.'+localDate(today)+'&order=performed_on,id')
+  ]);
+  if (request !== historyRequest || session?.user?.id !== owner) return;
   const ids=sessions.flatMap(group=>group.members);
   const records=new Map();
   for (let i=0;i<ids.length;i+=40) {
@@ -929,34 +939,45 @@ async function history(more = false) {
       workout_exercises:parts.flatMap(p=>p.workout_exercises.sort((a,b)=>a.position-b.position))});
   }
   if (session?.user?.id !== owner) return;
-  const list = $('#history-list');
-  if (!more) {
-    list.replaceChildren();
-    const summary = $('#history-summary');
-    summary.replaceChildren();
-    if (rows.length) {
-      const recent = rows.filter(workout => workout.completed_at);
-      const volume = recent.reduce((total, workout) => total + workoutVolume(workout), 0);
-      if (recent.length) summary.append(node('p',
-        recent.length + ' אימונים אחרונים · נפח מצטבר ' + new Intl.NumberFormat('he-IL').format(volume) + ' ק״ג', 'muted'));
-    }
+  if (request !== historyRequest) return;
+  list.dataset.date = localDate(today);
+  const days = new Map();
+  for (let i=0; i<=today.getDay(); i++) {
+    const day = new Date(first);
+    day.setDate(first.getDate()+i);
+    const block = node('section',undefined,'week-day');
+    const title = node('h2',day.toLocaleDateString('he-IL',{weekday:'long'}));
+    title.append(node('small',day.toLocaleDateString('he-IL',{day:'numeric',month:'numeric'})));
+    if (i===today.getDay()) block.setAttribute('aria-current','date');
+    block.append(title);
+    days.set(localDate(day),block);
+    list.append(block);
   }
-  if (!rows.length && !more) list.append(node('p', 'עדיין אין אימונים שמורים.', 'muted'));
   for (const workout of rows) {
     const card = node('details', undefined, 'card');
-    const date = new Intl.DateTimeFormat('he-IL', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(workout.started_at));
+    const day = days.get(localDate(new Date(workout.started_at)));
+    if (!day) continue;
     const performed = workout.workout_exercises.filter(item => item.workout_sets.some(set => set.completed));
     const groups = performed.map(item => {
       const snapshot = item.muscle_snapshot;
       return Array.isArray(snapshot) && snapshot.some(link => link.role === 'primary') ? snapshot :
         catalog.find(e => e.id === item.exercise_id)?.exercise_muscles;
     });
-    const heading = node('summary', workoutTitle(groups, workout.name));
-    heading.append(node('small', date, 'history-date'));
+    const title = workoutTitle(groups, workout.name);
+    const heading = node('summary', title);
+    const muscles = new Set();
+    for (const link of groups.flat()) {
+      if (link?.role !== 'primary') continue;
+      const id = link.muscle_id ?? link.muscles?.id;
+      const name = historyMuscles[id] || link.muscles?.name_he;
+      if (name && !title.includes(name)) muscles.add(name);
+    }
+    if (muscles.size) heading.append(node('span', [...muscles].join(' · '), 'day-muscles'));
     const names = [...new Set(performed.map(item => item.exercises?.name_he).filter(Boolean))];
     if (names.length) heading.append(node('span', names.join(' · '), 'history-exercises'));
     card.append(heading);
-    card.append(node('p', 'נפח עבודה ' + new Intl.NumberFormat('he-IL').format(workoutVolume(workout)) + ' ק״ג', 'muted'));
+    const volume = workoutVolume(workout);
+    if (volume) card.append(node('p', 'נפח עבודה ' + new Intl.NumberFormat('he-IL').format(volume) + ' ק״ג', 'muted'));
     if (workout.notes) card.append(node('p', workout.notes));
     const exercises = node('ul');
     for (const item of workout.workout_exercises) {
@@ -964,7 +985,7 @@ async function history(more = false) {
       row.append(node('h2', (item.exercises?.name_he || 'תרגיל') + (item.superset ? ' · סופרסט ' + item.superset : '')));
       const unit = item.exercises?.metric === 'seconds' ? 'שנ׳' : 'חזרות';
       row.append(node('p', item.workout_sets.sort((a,b) => a.position-b.position)
-        .map(set => set.weight + ' ק״ג × ' + set.reps + ' ' + unit + (set.side === 'right' ? ' ימין' : set.side === 'left' ? ' שמאל' : '')).join(' · ')));
+        .map(set => (Number(set.weight) ? set.weight + ' ק״ג × ' : '') + set.reps + ' ' + unit + (set.side === 'right' ? ' ימין' : set.side === 'left' ? ' שמאל' : '')).join(' · ')));
       exercises.append(row);
     }
     const duplicate = action('שכפול לאימון חדש', task(async () => {
@@ -986,88 +1007,13 @@ async function history(more = false) {
     card.append(exercises, duplicate);
     if (workout.parts.length > 1) card.append(node('p',workout.parts.length + ' רשומות אוחדו בטווח של שלוש שעות'));
     for (const part of workout.parts) card.append(recordEditor(part));
-    list.append(card);
+    day.append(card);
   }
-  offset = start + rows.length;
-  $('#history-more').hidden = rows.length < pageSize;
-}
-const illustratedExercises = new Set(["obliquecrunch","pronehipextension","sidelyinglegcircles","abduction","adduction","bicycle","chestpress","crunch","curl","deadbug","declinecrunch","glutepress","hacksquat","hipthrust","lateralraise","legextension","legpress","lyingcurl","neckiso","plank","pulldown","pushdown","rdl","reversecrunch","rotation","row","seatedcalf","seatedcurl","sideplank","standingcalf","standingcurl","tibband","tibraise"]);
-function showCatalog() {
-  const query = $('#search').value.trim().toLocaleLowerCase();
-  const favoritesKey = accountKey('favorite-exercises');
-  const favorites = new Set(JSON.parse(localStorage.getItem(favoritesKey) || '[]'));
-  const period = JSON.parse(localStorage.getItem(accountKey('catalog-period')) || 'null');
-  const visible = catalog.filter(item => {
-    if (isRestricted(item)) return false;
-    if (!(item.name_he + ' ' + item.name_en).toLocaleLowerCase().includes(query)) return false;
-    if ($('#catalog-favorites').checked && !favorites.has(item.id)) return false;
-    const primary = item.exercise_muscles?.filter(link => link.role === 'primary') ?? [];
-    return !$('#catalog-phase-only').checked || !period ||
-      primary.some(link => ['active','priority'].includes(period[link.muscles?.id]));
-  });
-  const groups = groupExercises(visible);
-  const list = $('#catalog-list');
-  list.replaceChildren();
-  for (const [group, entries] of groups) {
-    const section = node('li');
-    section.dataset.group = group;
-    section.append(node('h2', group));
-    const cards = node('ul');
-    for (const item of entries) {
-      const row = node('li', undefined, 'panel');
-      row.addEventListener('click', () => localStorage.setItem(accountKey('catalog-group'), group));
-      if (illustratedExercises.has(item.id)) {
-        const image = node('img', undefined, 'exercise-pose');
-        image.src = './pose-' + item.id + '.svg';
-        image.alt = 'המחשת התרגיל ' + item.name_he;
-        image.loading = 'lazy';
-        row.append(image);
-      }
-      row.append(node('h3', item.name_he), node('p', item.name_en, 'muted'));
-      for (const [role, label] of [['primary','עיקריים'],['secondary','משניים']]) {
-        const muscles = item.exercise_muscles?.filter(link => link.role === role)
-          .map(link => link.muscles?.name_he).filter(Boolean) ?? [];
-        if (muscles.length) row.append(node('p', label + ' · ' + muscles.join(', '), 'muted'));
-      }
-      if (item.cues) row.append(node('p', item.cues));
-      const technique = node('details');
-      technique.append(node('summary','שלבי ביצוע'));
-      if (item.metric === 'seconds') {
-        technique.append(node('p','איזומטרי: שמירה על התנוחה לאורך הזמן שנבחר.'));
-      } else {
-        technique.append(node('p','קונצנטרי: תנועת העבודה · איזומטרי: עצירה מבוקרת במידת הצורך · אקסצנטרי: חזרה מבוקרת לנקודת ההתחלה.'));
-      }
-      row.append(technique);
-      const favorite = action(favorites.has(item.id) ? 'הסרה מהמועדפים' : 'הוספה למועדפים', () => {
-        if (favorites.has(item.id)) favorites.delete(item.id);
-        else favorites.add(item.id);
-        localStorage.setItem(favoritesKey, JSON.stringify([...favorites]));
-        favorite.textContent = favorites.has(item.id) ? 'הסרה מהמועדפים' : 'הוספה למועדפים';
-        favorite.setAttribute('aria-pressed', String(favorites.has(item.id)));
-        if ($('#catalog-favorites').checked) showCatalog();
-      }, 'subtle');
-      favorite.setAttribute('aria-pressed', String(favorites.has(item.id)));
-      row.append(favorite);
-      cards.append(row);
-    }
-    section.append(cards);
-    list.append(section);
+  for (const activity of activities) {
+    days.get(activity.performed_on)?.append(node('p',activity.activity+' · '+activity.minutes+' דקות'));
   }
-  if (!groups.length) list.append(node('li', 'אין תרגילים מתאימים.'));
-}
-async function refreshCatalogPeriod() {
-  const owner = session.user.id;
-  try {
-    const [phase] = await rest('training_phases?select=phase_muscles(muscle_id,status)&active=eq.true&limit=1');
-    if (session?.user?.id !== owner) return;
-    const key = accountKey('catalog-period');
-    if (phase) localStorage.setItem(key, JSON.stringify(Object.fromEntries(
-      phase.phase_muscles.map(row => [row.muscle_id,row.status])
-    )));
-    else localStorage.removeItem(key);
-    if ($('#catalog-phase-only').checked && !$('#catalog').hidden) showCatalog();
-  } catch (error) {
-    if (!(error instanceof TypeError)) console.error('Catalog period could not load', error);
+  for (const day of days.values()) {
+    if (day.childElementCount===1) day.append(node('span','לא תועד אימון','muted'));
   }
 }
 let muscleRequest = 0;
@@ -1092,7 +1038,7 @@ async function showMuscles() {
   renderCoverage(rows, new Map(latest.map(row => [row.muscle_id,row.last_direct])));
   list.replaceChildren(...rows.filter(row => row.status !== 'paused' || Number(row.exercise_count)>0).map(row => {
     const card = node('article', undefined, 'panel');
-    card.append(node('h2', row.name_he), node('p', weeklyFrequency(row.exercise_count), 'muscle-count'));
+    card.append(node('h2', surfaces[row.muscle_id] ? muscleAnatomy[row.muscle_id] : row.name_he), node('p', weeklyFrequency(row.exercise_count), 'muscle-count'));
     const suggestions = catalog.filter(item => !isRestricted(item) && item.exercise_muscles?.some(link =>
       link.muscles?.id === row.muscle_id)).sort((a,b) => {
         const primary = item => item.exercise_muscles.some(link=>link.muscles?.id===row.muscle_id && link.role==='primary');
@@ -1103,10 +1049,8 @@ async function showMuscles() {
       const choices = node('div', undefined, 'muscle-choices');
       for (const exercise of suggestions) {
         choices.append(action(exercise.name_he, task(async () => {
-          $('#search').value = exercise.name_he;
-          $('#catalog-favorites').checked = false;
-          $('#catalog-phase-only').checked = false;
-          await view('catalog');
+          await view('log');
+          addExercise(exercise);
         }), 'subtle'));
       }
       card.append(choices);
@@ -1139,30 +1083,48 @@ const regionShapes = {
   calves:'M47 139L53 137Q57 150 51 160L45 157Q42 150 47 139Z', soleus:'M45 159L51 162L49 174L46 178Z'
 };
 const muscleAnatomy = {
-  neck: 'Sternocleidomastoid, scalenes, deep neck flexors and extensors',
-  chest: 'Pectoralis major and minor',
-  lats: 'Latissimus dorsi',
-  upperback: 'Rhomboid major and minor, middle trapezius',
-  lowerback: 'Lumbar erector spinae, multifidus and quadratus lumborum',
-  traps: 'Upper, middle and lower trapezius fibers',
-  frontdelt: 'Anterior deltoid',
-  sidedelt: 'Middle deltoid',
-  reardelt: 'Posterior deltoid',
-  biceps: 'Biceps brachii, brachialis and brachioradialis',
-  triceps: 'Long, lateral and medial heads of triceps brachii',
-  forearms: 'Wrist and finger flexors and extensors',
-  abs: 'Rectus abdominis',
-  externaloblique: 'External abdominal oblique',
-  internaloblique: 'Internal abdominal oblique',
-  core: 'Transversus abdominis and other deep trunk stabilizers',
-  quads: 'Rectus femoris, vastus lateralis, medialis and intermedius',
-  hamstrings: 'Biceps femoris, semitendinosus and semimembranosus',
-  adductors: 'Adductor longus, brevis and magnus, gracilis and pectineus',
-  abductors: 'Gluteus medius, gluteus minimus and tensor fasciae latae',
-  glutes: 'Gluteus maximus',
-  calves: 'Medial and lateral heads of gastrocnemius',
-  soleus: 'Soleus',
-  tibialis: 'Tibialis anterior'
+  neck: 'מפנה הראש, שרירי המעלות וכופפי הצוואר העמוקים',
+  chest: 'שריר החזה הגדול ושריר החזה הקטן',
+  lats: 'הרחב הגבי',
+  upperback: 'המעוין הגדול, המעוין הקטן והטרפז האמצעי',
+  lowerback: 'זוקפי הגב, הרב־זיזי והמרובע המותני',
+  traps: 'הטרפז העליון, האמצעי והתחתון',
+  frontdelt: 'החלק הקדמי של שריר הדלתא',
+  sidedelt: 'החלק האמצעי של שריר הדלתא',
+  reardelt: 'החלק האחורי של שריר הדלתא',
+  biceps: 'הדו־ראשי הזרועי, שריר הזרוע ושריר הזרוע והחישור',
+  triceps: 'הראש הארוך, הראש הצידי והראש התיכון של התלת־ראשי',
+  forearms: 'כופפי ופושטי שורש כף היד והאצבעות',
+  abs: 'הישר הבטני',
+  externaloblique: 'האלכסוני החיצוני של הבטן',
+  internaloblique: 'האלכסוני הפנימי של הבטן',
+  core: 'הרוחבי הבטני ומייצבי הגו העמוקים',
+  quads: 'הישר הירכי, הרחב הצידי, הרחב התיכון והרחב הביניים',
+  hamstrings: 'הדו־ראשי הירכי, החצי־גידי והחצי־קרומי',
+  adductors: 'המקרב הארוך, הקצר והגדול, השריר העדין ושריר המסרק',
+  abductors: 'העכוז האמצעי, העכוז הקטן ומותח המחתלה הרחבה',
+  glutes: 'שריר העכוז הגדול',
+  calves: 'הראש התיכון והראש הצידי של שריר התאומים',
+  soleus: 'שריר הסוליה',
+  tibialis: 'השוקתי הקדמי'
+};
+
+// Each surface is drawn on one side and reflected. Counts belong to the group.
+const surfaces = {
+  quads: [
+    ['הרחב הצידי','M46 103Q40 111 43 127Q44 133 48 135L47 122Z'],
+    ['הישר הירכי','M46 103L49 97Q53 105 50 119L48 132Q45 116 46 103Z'],
+    ['הרחב התיכון','M50 117Q56 127 53 134L49 136Z']
+  ],
+  hamstrings: [
+    ['הדו־ראשי הירכי','M43 107L48 109L49 124L47 137Q44 128 43 107Z'],
+    ['החצי־גידי','M48 109L52 109L50 134L47 137L49 124Z'],
+    ['החצי־קרומי','M52 109L57 106L52 132L50 134Z']
+  ],
+  calves: [
+    ['הראש הצידי','M47 139L49 139L49 158L45 157Q42 150 47 139Z'],
+    ['הראש התיכון','M49 139L53 137Q57 150 51 160L49 158Z']
+  ]
 };
 const bodyContours = {
   front:'M36 41Q49 39 58 45L58 56Q46 57 38 51 M84 41Q71 39 62 45V56Q74 57 82 51 M60 57V89 M49 65H71 M47 74H73 M48 83H72 M44 94Q47 113 50 135 M76 94Q73 113 70 135 M50 141L50 172 M70 141L70 172',
@@ -1195,60 +1157,72 @@ function renderCoverage(rows, lastDirect) {
 
     for (const row of rows) {
       if (!positions.includes(row.muscle_id)) continue;
-      const region = regionShapes[row.muscle_id];
+      const parts = surfaces[row.muscle_id] || [[null,regionShapes[row.muscle_id]]];
       const count = Number(row.exercise_count);
       let status = count === 0 ? 'untrained' : count === 1 ? 'once' : 'repeated';
       if (row.status === 'paused') status = 'paused';
-      const name = row.muscle_id === 'forearms' ? 'אמה' : row.name_he;
-      const marker = svg('g', {fill:muscleColors[status], role:'button', tabindex:'0',
-        'aria-label':name, 'aria-pressed':'false'});
-      marker.append(svg('path',{d:region}), svg('path',{d:region, transform:'translate(120 0) scale(-1 1)'}));
-      const label = svg('title', {});
-      label.textContent = name;
-      marker.append(label);
-      const select = () => {
-        for (const other of figures.querySelectorAll('[aria-pressed="true"]')) other.setAttribute('aria-pressed','false');
-        marker.setAttribute('aria-pressed','true');
-        detail.textContent = name + ' · ' + phaseStates[row.status] + ' · ' + weeklyFrequency(count);
-        const anatomy = node('p',muscleAnatomy[row.muscle_id], 'muscle-anatomy');
-        anatomy.lang = 'en';
-        anatomy.dir = 'ltr';
-        detail.append(anatomy);
-        const closeup=svg('svg',{'aria-label':'תקריב '+name,role:'img',class:'muscle-closeup'});
-        const bounds=marker.getBBox();
-        const pad=7;
-        closeup.setAttribute('viewBox',[bounds.x-pad,bounds.y-pad,bounds.width+pad*2,bounds.height+pad*2].join(' '));
-        for (const shape of body.children) {
-          const copy=shape.cloneNode(true);
-          copy.removeAttribute('role');copy.removeAttribute('tabindex');
-          if (shape.matches('g') && shape!==marker) copy.setAttribute('opacity','.25');
-          closeup.append(copy);
-        }
-        detail.append(closeup);
-        const last = lastDirect.get(row.muscle_id);
-        if (last) {
-          const hours = Math.max(0, Math.floor((Date.now() - Date.parse(last)) / 3600000));
-          const wording = hours < 24 ? 'פחות מיום' : Math.floor(hours / 24) + ' ימים';
-          detail.append(node('p','חלפו ' + wording + ' מאז העבודה הישירה האחרונה.' ,'muted'));
-        }
-        const exercises = catalog.filter(item => !isRestricted(item) && item.exercise_muscles?.some(link =>
-          link.role === 'primary' && link.muscles?.id === row.muscle_id));
-        if (exercises.length) {
-          const links = node('div',undefined,'muscle-choices');
-          for (const exercise of exercises.slice(0,4)) links.append(action(exercise.name_he, task(async () => {
-            $('#search').value = exercise.name_he;
-            $('#catalog-favorites').checked = false;
-            $('#catalog-phase-only').checked = false;
-            await view('catalog');
-          }),'subtle'));
-          detail.append(links);
-        }
-      };
-      marker.addEventListener('click', select);
-      marker.addEventListener('keydown', event => {
-        if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); select(); }
-      });
-      body.append(marker);
+      const groupName = row.muscle_id === 'forearms' ? 'אמה' : row.name_he;
+      const selectors = new Map();
+      for (const [part,region] of parts) {
+        const name = part || groupName;
+        const marker = svg('g', {fill:muscleColors[status], role:'button', tabindex:'0',
+          'aria-label':name, 'aria-pressed':'false'});
+        marker.append(svg('path',{d:region}), svg('path',{d:region, transform:'translate(120 0) scale(-1 1)'}));
+        const label = svg('title', {});
+        label.textContent = name;
+        marker.append(label);
+        const select = () => {
+          for (const other of figures.querySelectorAll('[aria-pressed="true"]')) other.setAttribute('aria-pressed','false');
+          marker.setAttribute('aria-pressed','true');
+          detail.replaceChildren(node('strong', name));
+          detail.append(node('p', (part ? groupName + ' · ' : '') + phaseStates[row.status] + ' · ' + weeklyFrequency(count)));
+          const anatomy = node('p',muscleAnatomy[row.muscle_id], 'muscle-anatomy');
+          if (row.muscle_id === 'quads') anatomy.textContent += ' (עמוק, מתחת לישר הירכי)';
+          detail.append(anatomy);
+          const closeup=svg('svg',{'aria-label':'תקריב '+name,role:'img',class:'muscle-closeup'});
+          const bounds=marker.getBBox();
+          if (part) {
+            const choices = node('div',undefined,'muscle-choices');
+            for (const [label] of parts) {
+              const button = action(label, () => selectors.get(label)(), 'subtle');
+              button.setAttribute('aria-pressed',String(label === part));
+              choices.append(button);
+            }
+            detail.append(choices);
+          }
+          const pad=7;
+          closeup.setAttribute('viewBox',[bounds.x-pad,bounds.y-pad,bounds.width+pad*2,bounds.height+pad*2].join(' '));
+          for (const shape of body.children) {
+            const copy=shape.cloneNode(true);
+            copy.removeAttribute('role');copy.removeAttribute('tabindex');
+            if (shape.matches('g') && shape!==marker) copy.setAttribute('opacity','.25');
+            closeup.append(copy);
+          }
+          detail.append(closeup);
+          const last = lastDirect.get(row.muscle_id);
+          if (last) {
+            const hours = Math.max(0, Math.floor((Date.now() - Date.parse(last)) / 3600000));
+            const wording = hours < 24 ? 'פחות מיום' : Math.floor(hours / 24) + ' ימים';
+            detail.append(node('p','חלפו ' + wording + ' מאז העבודה הישירה האחרונה.' ,'muted'));
+          }
+          const exercises = catalog.filter(item => !isRestricted(item) && item.exercise_muscles?.some(link =>
+            link.role === 'primary' && link.muscles?.id === row.muscle_id));
+          if (exercises.length) {
+            const links = node('div',undefined,'muscle-choices');
+            for (const exercise of exercises.slice(0,4)) links.append(action(exercise.name_he, task(async () => {
+              await view('log');
+              addExercise(exercise);
+            }),'subtle'));
+            detail.append(links);
+          }
+        };
+        selectors.set(part, select);
+        marker.addEventListener('click', select);
+        marker.addEventListener('keydown', event => {
+          if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); select(); }
+        });
+        body.append(marker);
+      }
     }
     const fibers=side==='front'
       ? 'M40 46Q49 48 57 46 M40 49Q49 53 57 50 M54 65H59M54 70H59M54 76H59 M46 104Q49 117 46 129 M49 110L48 132 M26 82L30 74 M47 149L49 144'
@@ -1357,109 +1331,6 @@ $('#phase-editor').addEventListener('toggle', task(async () => {
   if ($('#phase-editor').open && session) await showPhaseEditor();
 }));
 
-let progressQuery = 0;
-let trendQuery = 0;
-const formatNumber = value => new Intl.NumberFormat('he-IL', { maximumFractionDigits:1 }).format(value);
-
-async function progressSummary() {
-  const request = ++progressQuery;
-  const owner = session.user.id;
-  const mode = $('#progress-range').value || 'week';
-  const start = new Date();
-  start.setHours(0, 0, 0, 0);
-  if (mode === 'week') start.setDate(start.getDate() - start.getDay());
-  if (mode === 'month') start.setDate(1);
-  if (mode === 'year') start.setMonth(0, 1);
-  const panel = $('#progress-summary');
-  panel.textContent = 'טוען סיכום…';
-  const scopedIds=[];
-  let count = 0, sets = 0, volume = 0;
-  for (let offset = 0; ; offset += 100) {
-    const rows = await rest('workouts?select=' + projection + phaseFilter() + '&completed_at=gte.' +
-      encodeURIComponent(start.toISOString()) + '&order=completed_at.desc,id.desc&limit=100&offset=' + offset);
-    if (session?.user?.id !== owner || request !== progressQuery) return;
-    scopedIds.push(...rows.map(w=>w.id));
-    volume += rows.reduce((sum, workout) => sum + workoutVolume(workout), 0);
-    sets += rows.reduce((sum, workout) => sum + workout.workout_exercises.reduce((subtotal, item) =>
-      subtotal + item.workout_sets.filter(set => set.completed).length, 0), 0);
-    if (rows.length < 100) break;
-  }
-  const ids=new Set(scopedIds);
-  const grouped=await pagesOf('rpc/ironlog_sessions?order=started_at,id');
-  if (session?.user?.id !== owner || request !== progressQuery) return;
-  count=grouped.filter(g=>g.members.some(id=>ids.has(id))).length;
-  panel.textContent = [count + ' אימונים', sets + ' סטים', formatNumber(volume) + ' ק״ג נפח עבודה'].join(' · ');
-}
-
-async function progressTrend(refreshEquipment = false) {
-  const request = ++trendQuery;
-  const owner = session.user.id;
-  const exercise = catalog.find(item => item.id === $('#progress-exercise').value);
-  const panel = $('#progress-trend');
-  if (!exercise) { panel.textContent = 'בחרו תרגיל.'; return; }
-  const select = $('#progress-equipment');
-  panel.textContent = 'טוען ביצועים…';
-  if (refreshEquipment) {
-    const equipment = await rest('user_equipment?select=id,name&order=name&exercise_id=eq.' + encodeURIComponent(exercise.id));
-    if (session?.user?.id !== owner || request !== trendQuery) return;
-    const options = [{ id:'', name:'ברירת מחדל' }, ...equipment];
-    select.replaceChildren(...options.map(item => {
-      const option = node('option', item.name);
-      option.value = item.id;
-      return option;
-    }));
-  }
-  const phase = $('#progress-phase').value;
-  const rows = await rest(phase ? 'rpc/ironlog_phase_history' : 'rpc/ironlog_exercise_history', { method:'POST', data:{
-    selected_exercise:exercise.id, selected_equipment:select.value || null,
-    ...(phase && { selected_phase:phase === 'none' ? null : phase })
-  } });
-  if (session?.user?.id !== owner || request !== trendQuery) return;
-  if (!rows.length) { panel.textContent = 'אין ביצועים שמורים לצירוף הזה.'; return; }
-  const timed = exercise.metric === 'seconds';
-  const repOnly=!timed && rows.every(row=>row.sets.every(set=>Number(set.weight)===0));
-  const best = row => Math.max(...row.sets.map(set => Number(timed || repOnly ? set.reps : set.weight)));
-  const scores = rows.map(best);
-  const peak = Math.max(...scores);
-  const unit = timed ? ' שניות' : repOnly ? ' חזרות' : ' ק״ג';
-  const bars = node('ol', undefined, 'progress-bars');
-  for (const row of rows.slice().reverse()) {
-    const line = node('li');
-    const date = new Intl.DateTimeFormat('he-IL', { month:'short', day:'numeric' }).format(new Date(row.completed_at));
-    const meter = node('meter');
-    meter.max = Math.max(1,peak);
-    meter.value = best(row);
-    meter.setAttribute('aria-label', date);
-    line.append(node('span',date), meter, node('span',formatNumber(best(row)) + unit));
-    bars.append(line);
-  }
-  panel.replaceChildren(node('h2', 'שיא ב־' + rows.length + ' האימונים האחרונים · ' + formatNumber(peak) + unit), bars);
-  if (rows.length>=2) {
-    const avg=arr=>arr.reduce((a,b)=>a+b,0)/arr.length;
-    const n=Math.min(3,Math.floor(rows.length/2));
-    const totals=rows.map(r=>r.sets.reduce((sum,s)=>sum+(timed || repOnly ? Number(s.reps) : Number(s.reps)*Number(s.weight)),0));
-    const prior=avg(totals.slice(n,n*2)), current=avg(totals.slice(0,n));
-    if(prior>0)panel.append(node('p','שינוי בממוצע העבודה · '+formatNumber(100*(current-prior)/prior)+'% בין שתי תקופות של '+n+' אימונים'));
-    const last=rows[0].sets, before=rows[1].sets;
-    if(!timed && !isRestricted(exercise)) {
-      const same=last.length===before.length && last.every((v,i)=>Number(v.weight)===Number(before[i].weight));
-      const difference=last.reduce((sum,v,i)=>sum+Number(v.reps)-Number(before[i]?.reps || 0),0);
-      const advice=!same ? 'שמרו על המשקל לצורך השוואה באותם תנאים.' :
-        difference<0 ? 'אם המאמץ היה גבוה מהרגיל, אפשר לשקול הפחתת עומס.' :
-        'אם הטכניקה נוחה, אפשר לנסות חזרה נוספת בסט אחד באותו משקל.';
-      panel.append(node('p',advice,'muted'));
-    }
-  }
-  if (timed) return;
-  const recent = rows[0].sets;
-  const candidates = recent.filter(set => set.weight > 0 && set.reps >= 1 && set.reps <= 10);
-  if (candidates.length) {
-    const estimate = Math.max(...candidates.map(set => Number(set.weight) * (Number(set.reps) === 1 ? 1 : 1 + Number(set.reps) / 30)));
-    panel.append(node('p', 'אומדן חזרה מרבית באימון האחרון · ' + formatNumber(estimate) + ' ק״ג', 'muted'));
-  }
-
-}
-
 const photoBucket = '/storage/v1/object/';
 const photoUrls = new Set();
 
@@ -1510,132 +1381,6 @@ function privatePhotoButton(path, target) {
   return button;
 }
 
-async function showBodyRecords() {
-  const owner = session.user.id;
-  const [measures, photos] = await Promise.all([
-    rest('body_measurements?select=measured_at,measurements&order=measured_at.desc&limit=50'),
-    rest('progress_photos?select=created_at,object_path&order=created_at.desc&limit=30')
-  ]);
-  if (session?.user?.id !== owner) return;
-  const format = date => new Intl.DateTimeFormat('he-IL', {dateStyle:'medium'}).format(new Date(date));
-  const measuresList = $('#body-measures');
-  measuresList.replaceChildren(...measures.map(record => {
-    const m = record.measurements;
-    const values = [format(record.measured_at)];
-    if (Number.isFinite(m?.weight_kg)) values.push(m.weight_kg + ' ק״ג');
-    if (Number.isFinite(m?.waist_cm)) values.push(m.waist_cm + ' ס״מ מותניים');
-    for (const [key,unit] of Object.entries({body_fat:'% שומן',hips:'ס״מ אגן',thigh:'ס״מ ירך',chest:'ס״מ חזה',arm:'ס״מ זרוע'})) {
-      if (Number.isFinite(m?.[key])) values.push(m[key]+' '+unit);
-    }
-    return node('li',values.join(' · '));
-  }));
-  const photosList = $('#progress-photos');
-  clearPhotoPreviews();
-  const compare=$('#photo-compare');
-  compare.replaceChildren();
-  if (photos.length>=2) {
-    compare.append(node('h3','השוואת שתי תמונות'));
-    const pair=node('div',undefined,'photo-pair');
-    for (const initial of [1,0]) {
-      const side=node('div'), select=node('select'), preview=node('div');
-      select.setAttribute('aria-label',initial ? 'תמונה מוקדמת' : 'תמונה מאוחרת');
-      for (const [index,photo] of photos.entries()) {
-        const opt=node('option',format(photo.created_at)+' · '+(index+1));opt.value=photo.object_path;select.append(opt);
-      }
-      select.selectedIndex=initial;
-      const refresh=()=>preview.replaceChildren(privatePhotoButton(select.value,preview));
-      select.addEventListener('change',refresh);refresh();side.append(select,preview);pair.append(side);
-    }
-    compare.append(pair);
-  }
-  photosList.replaceChildren(...photos.map(record => {
-    const row = node('li', format(record.created_at), 'panel');
-    const view = node('div');
-    view.append(privatePhotoButton(record.object_path, view));
-    row.append(view);
-    return row;
-  }));
-}
-
-$('#body-records').addEventListener('toggle', task(async () => {
-  if (session && $('#body-records').open) await showBodyRecords();
-}));
-$('#measurement-form').addEventListener('submit', task(async event => {
-  event.preventDefault();
-  const form = event.currentTarget;
-  const data = new FormData(form);
-  const measurements = {};
-  for (const name of ['weight_kg','waist_cm','body_fat','hips','thigh','chest','arm']) {
-    const value = Number(data.get(name));
-    if (value > 0) measurements[name] = value;
-  }
-  if (!Object.keys(measurements).length) { message('הזינו לפחות מדד אחד.', true); return; }
-  const owner = session.user.id;
-  const button = form.querySelector('button');
-  button.disabled = true;
-  try {
-    await rest('body_measurements', { method:'POST', data:{user_id:owner, measurements} });
-    if (session?.user?.id !== owner) return;
-    form.reset();
-    await showBodyRecords();
-    message('המדידה נשמרה.');
-  } finally { button.disabled = false; }
-}));
-$('#photo-form').addEventListener('submit', task(async event => {
-  event.preventDefault();
-  const form = event.currentTarget;
-  const owner = session.user.id;
-  const button = form.querySelector('button');
-  button.disabled = true;
-  try {
-    const path = await uploadPrivatePhoto(form.querySelector('input').files[0], 'progress');
-    if (session?.user?.id !== owner) return;
-    await rest('progress_photos', { method:'POST', data:{user_id:owner, object_path:path} });
-    if (session?.user?.id !== owner) return;
-    form.reset();
-    await showBodyRecords();
-    message('התמונה נשמרה באחסון פרטי.');
-  } finally { button.disabled = false; }
-}));
-
-function phaseFilter() {
-  const value = $('#progress-phase').value;
-  if (!value) return '';
-  return value === 'none' ? '&phase_id=is.null' : '&phase_id=eq.' + encodeURIComponent(value);
-}
-
-async function showProgress() {
-  const owner = session.user.id;
-  const phases = await rest('training_phases?select=id,name,starts_on&order=starts_on.desc,id');
-  if (session?.user?.id !== owner) return;
-  const filter = $('#progress-phase');
-  const priorPhase = filter.value;
-  filter.replaceChildren(...[{id:'',name:'כל התקופות'}, {id:'none',name:'ללא שיוך'}, ...phases].map(phase => {
-    const option = node('option',phase.name + (phase.starts_on ? ' · ' + phase.starts_on : ''));
-    option.value = phase.id;
-    return option;
-  }));
-  if (priorPhase === 'none' || phases.some(phase => phase.id === priorPhase)) filter.value = priorPhase;
-  const exercise = $('#progress-exercise');
-  const prior = exercise.value;
-  exercise.replaceChildren(...groupExercises(catalog).map(([label,items]) => {
-    const options = node('optgroup');
-    options.label = label;
-    for (const item of items) {
-      const option = node('option',item.name_he);
-      option.value = item.id;
-      options.append(option);
-    }
-    return options;
-  }));
-  if (catalog.some(item => item.id === prior)) exercise.value = prior;
-  await Promise.all([progressSummary(), progressTrend(true)]);
-}
-$('#progress-phase').addEventListener('change', task(() => Promise.all([progressSummary(), progressTrend()])));
-$('#progress-range').addEventListener('change', task(progressSummary));
-$('#progress-exercise').addEventListener('change', task(() => progressTrend(true)));
-$('#progress-equipment').addEventListener('change', task(() => progressTrend()));
-
 async function view(name) {
   message();
   for (const button of document.querySelectorAll('[data-view]')) {
@@ -1643,31 +1388,12 @@ async function view(name) {
     button.setAttribute('aria-pressed', String(active));
     $('#' + button.dataset.view).hidden = !active;
   }
-  if (name === 'home') void showHome().catch(()=>{if (!$('#home').hidden) $('#home-week').textContent='הסיכום זמין בחיבור לרשת. אפשר להתחיל אימון.';});
-  if (name === 'profile') await showProfile();
   if (name === 'history') await history();
-  if (name === 'catalog') {
-    showCatalog();
-    void refreshCatalogPeriod();
-    const last = localStorage.getItem(accountKey('catalog-group'));
-    if (!$('#search').value && last) {
-      [...$('#catalog-list').children].find(section => section.dataset.group === last)?.scrollIntoView({block:'start'});
-    }
-  }
-  if (name === 'progress') await showProgress();
   if (name === 'muscles') await Promise.all([showMuscles(), $('#phase-editor').open && showPhaseEditor()]);
 }
 for (const button of document.querySelectorAll('[data-view]')) {
   button.addEventListener('click', task(() => view(button.dataset.view)));
 }
-$('#search').addEventListener('input', showCatalog);
-$('#catalog-favorites').addEventListener('change', showCatalog);
-$('#catalog-phase-only').addEventListener('change', showCatalog);
-$('#history-more').addEventListener('click', task(async event => {
-  const button = event.currentTarget;
-  button.disabled = true;
-  try { await history(true); } finally { button.disabled = false; }
-}));
 $('#export').addEventListener('click', task(async event => {
   const button = event.currentTarget;
   button.disabled = true;
@@ -1818,23 +1544,12 @@ async function refreshRestrictions() {
   for (const row of rows) blockedMuscles.add(row.muscle_id);
   localStorage.setItem(accountKey('restricted'),JSON.stringify([...blockedMuscles]));
   renderExercisePicker();
-  if (!$('#catalog').hidden) showCatalog();
 }
-async function showProfile() {
-  const owner=session.user.id, form=$('#profile-form');
-  $('#profile-email').textContent=session.user.email || '';
-  const [profiles,programs,muscles]=await Promise.all([
-    rest('profiles?select=display_name,preferences&limit=1'),rest('workout_programs?select=id,name&order=name'),
-    rest('muscles?select=id,name_he&order=name_he'),refreshRestrictions()
-  ]);
-  if (session?.user?.id!==owner) return;
-  const profile=profiles[0] || {};
-  form.elements.display_name.value=profile.display_name || '';
-  const select=form.elements.next_program;
-  const empty=node('option','ללא תוכנית קבועה');empty.value='';
-  select.replaceChildren(empty);
-  for (const program of programs) {const opt=node('option',program.name);opt.value=program.id;select.append(opt);}
-  select.value=profile.preferences?.next_program || '';
+$('#limits').addEventListener('toggle',task(async () => {
+  if (!$('#limits').open) return;
+  const owner = session.user.id;
+  const [muscles] = await Promise.all([rest('muscles?select=id,name_he&order=name_he'),refreshRestrictions()]);
+  if (session?.user?.id !== owner) return;
   const box=$('#restrictions');box.replaceChildren(node('p','בחירת שריר תסנן תרגילים המפעילים אותו ישירות או כשריר משני.'));
   for (const muscle of muscles) {
     const label=node('label',muscle.name_he,'catalog-filter'), input=node('input');
@@ -1849,14 +1564,7 @@ async function showProfile() {
     }));
     label.prepend(input);box.append(label);
   }
-}
-$('#profile-form').addEventListener('submit',task(async e=>{
-  e.preventDefault();const form=e.currentTarget;
-  await rest('rpc/ironlog_profile_settings',{method:'POST',data:{display_label:form.elements.display_name.value,program_id:form.elements.next_program.value || null}});
-  message('ההגדרות נשמרו.');
 }));
-$('#profile-phase').addEventListener('click',task(async()=>{await view('muscles');$('#phase-editor').open=true;}));
-$('#profile-backup').addEventListener('click',task(()=>view('history')));
 function localDate(date) {
   return [date.getFullYear(),String(date.getMonth()+1).padStart(2,'0'),String(date.getDate()).padStart(2,'0')].join('-');
 }
@@ -1869,64 +1577,12 @@ async function pagesOf(path) {
     if (part.length<100) return rows;
   }
 }
-async function showCalendar() {
-  const month=$('#calendar-month').value;
-  if (!/^\d{4}-\d{2}$/.test(month)) return;
-  const [year,m]=month.split('-').map(Number);
-  const first=new Date(year,m-1,1), end=new Date(year,m,1);
-  const [groups,activities]=await Promise.all([
-    pagesOf('rpc/ironlog_sessions?started_at=gte.'+first.toISOString()+'&started_at=lt.'+end.toISOString()+'&order=started_at,id'),
-    pagesOf('sport_activities?performed_on=gte.'+localDate(first)+'&performed_on=lt.'+localDate(end)+'&order=performed_on,id')
-  ]);
-  if ($('#calendar-month').value!==month) return;
-  const grid=$('#calendar-grid');grid.replaceChildren();
-  for (const day of ['א','ב','ג','ד','ה','ו','ש']) grid.append(node('span',day));
-  for(let i=0;i<first.getDay();i++) grid.append(node('span'));
-  for(let i=1;i<=new Date(year,m,0).getDate();i++) {
-    const date=localDate(new Date(year,m-1,i));
-    const cell=node('div',String(i));
-    const sessions=groups.filter(g=>localDate(new Date(g.started_at))===date);
-    if (sessions.length) cell.append(node('small',sessions.length+' אימון כוח'));
-    for (const activity of activities.filter(a=>a.performed_on===date)) cell.append(node('small',activity.activity+' · '+activity.minutes+' דק׳'));
-    grid.append(cell);
-  }
-}
-async function showHome() {
-  const owner=session.user.id, today=new Date();
-  $('#home-start').textContent=items.length?'המשך אימון':'אימון חופשי';
-  $('#calendar-month').value ||= localDate(today).slice(0,7);
-  $('#activity-form [name=day]').value ||= localDate(today);
-  $('#home-week').textContent='טוען תמונת מצב…';
-  $('#home-next').replaceChildren();
-  const first=new Date(today);first.setDate(first.getDate()-first.getDay());first.setHours(0,0,0,0);
-  const [groups,coverage,phase,profile,programs]=await Promise.all([
-    pagesOf('rpc/ironlog_sessions?started_at=gte.'+first.toISOString()+'&order=started_at,id'),
-    rest('rpc/ironlog_muscle_coverage',{method:'POST',data:{zone_name:Intl.DateTimeFormat().resolvedOptions().timeZone}}),
-    rest('training_phases?active=eq.true&select=name&limit=1'),
-    rest('profiles?select=preferences&limit=1'),rest('workout_programs?select=id,name&order=name'),showCalendar()
-  ]);
-  if(session?.user?.id!==owner)return;
-  const gap=coverage.filter(r=>r.status!=='paused' && Number(r.weekly_target)>Number(r.direct_sets));
-  const week=$('#home-week');week.replaceChildren(node('h2',groups.length+' אימוני כוח השבוע'));
-  if(phase[0])week.append(node('p','תקופה פעילה · '+phase[0].name));
-  if(gap.length)week.append(node('p','מתחת ליעד השבועי · '+gap.map(r=>r.name_he+' ('+r.direct_sets+'/'+r.weekly_target+')').join(' · ')));
-  const next=programs.find(p=>p.id===profile[0]?.preferences?.next_program),panel=$('#home-next');
-  panel.append(node('h2','האימון הבא'),node('p',next?.name || 'טרם נבחר אימון מתוכנן'));
-  panel.append(action(next?'פתיחת האימון המתוכנן':'בחירת תוכנית',task(async()=>{
-    if(!next)return view('profile');
-    await view('log');$('#program-editor').open=true;await showPrograms();
-    const button=[...$('#program-list [data-program]')].find(b=>b.dataset.program===next.id);
-    button?.click();
-  }),'subtle'));
-}
-$('#home-start').addEventListener('click',task(()=>view('log')));
-$('#calendar-month').addEventListener('change',task(showCalendar));
 $('#activity-form').addEventListener('submit',task(async e=>{
   e.preventDefault(); const f=e.currentTarget,b=f.querySelector('button');b.disabled=true;
   try {
     await rest('sport_activities',{method:'POST',data:{user_id:session.user.id,activity:f.elements.activity.value.trim(),
       performed_on:f.elements.day.value,minutes:Number(f.elements.minutes.value)}});
-    $('#calendar-month').value=f.elements.day.value.slice(0,7);await showCalendar();message('הפעילות נשמרה.');
+    await history();message('הפעילות נשמרה.');
   } finally {b.disabled=false;}
 }));
 

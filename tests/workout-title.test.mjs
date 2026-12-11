@@ -17,7 +17,7 @@ test('exercise sections use exactly the categories that name a workout', async (
     {role:'primary',muscles:{id:'glutes'}}, {role:'secondary',muscles:{id:'triceps'}}
   ]};
   const groups = groupExercises([exercise]);
-  assert.deepEqual(groups.map(([label])=>label),['רגליים','בטן']);
+  assert.deepEqual(groups.map(([label])=>label),['רגליים','ישבן','בטן']);
   assert.ok(groups.every(([,items]) => items.length===1 && items[0]===exercise));
-  assert.equal(workoutTitle([exercise.exercise_muscles]),'רגליים ובטן');
+  assert.equal(workoutTitle([exercise.exercise_muscles]),'רגליים, ישבן ובטן');
 });
